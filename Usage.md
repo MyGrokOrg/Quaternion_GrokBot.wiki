@@ -91,7 +91,7 @@ Accuracy degrades in these cases:
 
 ## Note: polylog fix (a3e8bbc)
 
-Per commit `a3e8bbc`: Euler–Maclaurin cancelled catastrophically in Hurwitz ζ for Re s < 0, and the fix "also fixes Li_s for non-integer s > 3 and |z| > e^5.5, which goes through zeta(1-s, a)". Per the maintainer, the previous error there was about 7e8 relative error in double (TODO: this figure is not recorded in the repo). Current accuracy per the README table (non-integer 3 < s ≤ 25, e^5.5 < |z| < e^40): **3e-14** in double, **1.2e-17** in long double (x87).
+Per commit `a3e8bbc`: Euler–Maclaurin cancelled catastrophically in Hurwitz ζ for Re s < 0, and the fix "also fixes Li_s for non-integer s > 3 and |z| > e^5.5, which goes through zeta(1-s, a)". Before the fix, the error there was about 7e8 relative error in double, as measured against mpmath by the maintainer while fixing the old code (this measurement is not recorded in the repo). Current accuracy per the README table (non-integer 3 < s ≤ 25, e^5.5 < |z| < e^40): **3e-14** in double, **1.2e-17** in long double (x87).
 
 **Not provided.** Elliptic integrals with two quaternion parameters and Hurwitz ζ with a quaternion `a` are not provided, since axis reduction needs a single quaternion argument.
 
