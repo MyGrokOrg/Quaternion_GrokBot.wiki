@@ -38,6 +38,12 @@ Write `q = a + u·θ`, with `u` the unit vector part and θ = ‖v‖.
 - The library's own kernels are used, so libstdc++ and libc++ agree. `tan(q) = −u·tanh(u q)` and `tanh` use Kahan's overflow-free complex tanh; `sqrt` avoids cancellation; `abs` is a nested `hypot`.
 - Other special functions (gamma, zeta, Bessel, …) are not covered by Annex G handling.
 
+## Small-|z| Bessel kernels (33dc60a) and libc++ fix (b4cfd98)
+- J_ν, I_ν, j_n and integer-order J_n at |z| ≤ 16: ascending series S = Σ(∓z²/4)ᵏ/(k!(ν+1)ₖ) summed in double-length arithmetic (absorbs cancellation up to e^|z|); prefactor (z/2)^ν/Γ(ν+1) as a double-length integer power times (z/2)^frac(ν), or exp(ν log(z/2) − log Γ(ν+1)) with a double-length exponent for large order. Negative non-integer ν uses the series directly; J₋ₙ = (−1)ⁿJₙ, I₋ₙ = Iₙ. Previously these went through K (Laplace integral) and the J/I continued fraction, or Miller's recurrence for integer n.
+- K_ν: Temme's series for |w| ≤ 2 (1/Γ(1 ± a), γ₁, γ₂ from a 33-term Taylor series of 1/Γ(1+x)), Steed's CF2 for 2 < |w| < 8 or where Hankel does not converge, closed forms for half-integer order, all from base order a = ν − round(ν), |a| ≤ ½, recurred upward with compensated sums. The Laplace integral is only a fallback if CF2 does not converge. Y, H⁽¹⁾, H⁽²⁾, Airy and sph_neumann benefit.
+- x87 `long double`: `two_prod` uses Dekker's exact product (Veltkamp split) instead of software `std::fma`.
+- b4cfd98: Temme K uses the library's `cdiv` for complex quotients, because libc++ 18 divides `complex<long double>` in double (commit subject; no CHANGELOG entry).
+
 ## Algorithms for the additional special functions (README "Methods")
 
 * **K_ν, |w| ≥ 8.** Hankel's asymptotic expansion (DLMF 10.40.2) is used whenever its terms decrease monotonically to below ε/4. For half-integer ν it terminates and is exact.
