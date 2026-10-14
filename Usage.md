@@ -101,7 +101,7 @@ Typical errors are a few ulp. In the large-argument regions, again for exact inp
 | riemann_zeta | 19 ulp (≤ 4 ulp for Im s ≥ 1500) | 14 ulp (≤ 4 ulp for Im s ≥ 1500) | −2 ≤ Re s ≤ 3, 1 ≤ Im s ≤ 120,000 |
 | J_ν, I_ν, j_n (real ν, \|ν\| ≤ 12) | 4.7 ulp | 4.3 ulp | \|z\| ≤ 16, all arg z |
 | J_ν next to a zero (2⁻⁴⁰ off the double nearest j_ν,k) | 19 ulp | 1.3 ulp | j_ν,k ≤ 16 |
-| J_ν at the double nearest a zero (absolute error) | 1.8e-27 (was 3.6e-16) | 1.4e-34 (was 1.7e-19) | j_ν,k ≤ 16 |
+| J_ν at the double nearest a zero (absolute error) | 1.8e-27 (was 3.6e-16) | 1.4e-34 (was 1.7e-19) | j_ν,k ≤ 16; worst of the rounded zeros of ν = 0, ¼, 1, 2.5, 3, 7 in `bessel_near_zeros_and_small_k`. The CHANGELOG's 2.9e-28 comes from a different point set: 24 zeros of ν = 0, 0.3, 1, 2.5, 3, 7.25. |
 | K_ν, Y_ν | 17 ulp | 18 ulp | \|z\| ≤ 8 (K), \|z\| ≤ 16 (Y) |
 
 Some limits are inherent:
@@ -195,7 +195,19 @@ cmake --build build-bench --target quaternion_bench
 
 Before/after timings and accuracy for the Hankel/Temme Bessel and sieve-accelerated ζ work (71e14b6) and the small-|z| Bessel kernels (33dc60a; new benchmark cases for J, I, j_n, Y and K at |z| ≈ 0.5–10) are on the [[Changelog]] page.
 
-**Trade-offs in 33dc60a (from CHANGELOG/README):** integer-order J at 1 < |z| ≤ 16 is about 1.5× slower than the old Miller recurrence (J_3, |z| ≈ 6: 893 → 1,485 ns double, 4,926 → 6,476 ns long double) in exchange for relative accuracy near zeros; long double Y_ν at small |z| went from 12.1 to 18.3 ulp (double 10.8 → 11.2 ulp); J near zeros with |z| > 16, and Y, K, H near zeros at any |z|, are still accurate only in the absolute sense.
+**Trade-offs in 33dc60a (from CHANGELOG/README):** small-|z| J, I, j_n, Y and K are 9–114× faster than before, except integer-order J at 1 < |z| ≤ 16, which runs at about 0.6× the old speed in double and 0.8× in long double. That is, it is about 1.5× slower than the old Miller recurrence (J_3, |z| ≈ 6: 893 → 1,485 ns double, 4,926 → 6,476 ns long double) in exchange for relative accuracy near zeros; long double Y_ν at small |z| went from 12.1 to 18.3 ulp (double 10.8 → 11.2 ulp); J near zeros with |z| > 16, and Y, K, H near zeros at any |z|, are still accurate only in the absolute sense.
+
+## Bugs found by the nightly fuzz job (4078ad7, from CHANGELOG.md)
+
+Worst error in ε over 400 fuzz samples (seed 11), double / long double, before → after:
+
+| Function | Cause | Before | After |
+|---|---|---|---|
+| `riemann_zeta` next to s = 0 (\|s\| ≲ 10⁻³) | functional equation used ζ(1 − s) with 1 − s rounded; now a Taylor series about 0 for \|s\| < 0.25 | 1.8e11 / 1.4e11 | 11.8 / 9.3 |
+| `polylog(s, z)`, non-integer s next to a positive integer | two 1/δ poles, now combined analytically; series stopped early next to a trivial zero of ζ(s−k) | 3.5e13 / 7.1e16 | 100 / 109 |
+| `lambert_w` branch 0, 1 < \|z\| ≤ 3 | Halley's start could converge to W₋₁ or W₁; now starts from log(1+z) or the branch-point series and checks the range | 3.6e16 / 7.5e19 | 1.0 / 1.1 |
+
+Other examples: ζ at s = −10⁻⁷ went from 2.6e6 ulp to 0.3. Li_s at s = 3.00000001, z = −0.8 went from 6.9e13 / 1.2e15 to under 64. On a grid over 1 < \|z\| ≤ 6, 407 W₀ points were wrong before and none of 32,800 are now. The README now gives Li_s for −3 ≤ s ≤ 6 as ≤ 110 ε in the fuzz job, including s within 10⁻¹⁰ of an integer. Regression test: `fuzz_regressions_zeta_polylog_lambert` (17 mpmath references).
 
 ## Known limitations (from README "Notes and limitations")
 
