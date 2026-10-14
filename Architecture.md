@@ -8,10 +8,12 @@ include/quaternion.hpp                    umbrella: core + special functions
 include/quaternion/quaternion.hpp         quaternion<T> class, operators, value & transcendental functions,
                                           tuple protocol, std::formatter, literals, stream I/O
 include/quaternion/special_functions.hpp  asin..atanh, expm1, log1p, cbrt, tgamma, lgamma, digamma, beta,
-                                          erf/erfc, riemann_zeta, cyl_bessel_j
+                                          erf/erfc, riemann_zeta, cyl_bessel_j, plus Bessel/Airy,
+                                          polynomials, elliptic, integrals, polygamma, hurwitz_zeta,
+                                          polylog, lambert_w, incomplete gamma/beta
 cmake/QuaternionConfig.cmake.in           package config for find_package(Quaternion)
 examples/basic.cpp                        built as example_basic, run as a test
-tests/                                    test_core, test_math, test_io, test_special + test_framework.hpp
+tests/                                    test_core, test_math, test_io, test_special, test_special2 + test_framework.hpp
 .github/workflows/ci.yml                  CI
 ```
 
@@ -26,5 +28,29 @@ Write `q = a + u·θ`, with `u` the unit vector part and θ = ‖v‖.
 - **Special functions** use *axis reduction*: evaluate a complex kernel at `a + i|v|`, then map back: `f(q) = Re f(a+i|v|) + u·Im f(a+i|v|)`. Kernels run only on the closed upper half-plane; on real-axis cuts the result is the limit from above.
 - Some kernels call `std::complex` (asin, acos, asinh, acosh); others are custom (atan/atanh, gamma family with reflection, erf/erfc via Maclaurin/Lentz CF, zeta via Borwein η + functional equation, Bessel J_n via series/Miller recurrence).
 - The library carries its own `long double` constants and Smith's complex division, to avoid libc++ 18/19 precision issues.
+
+## Algorithms for the additional special functions (README "Methods")
+
+* **K_ν** comes from its Laplace-type integral (DLMF 10.32.8), rotated so the integrand does not oscillate. The integral is evaluated by double-exponential quadrature.
+* **H⁽¹⁾_ν** is K_ν(−iz) up to a factor.
+* **J_ν** comes from the Wronskian together with the continued fraction for J_{ν+1}/J_ν. I_ν is computed the same way with I_{ν+1}/I_ν.
+* **Other quadrants and negative orders** use the analytic-continuation formulas.
+* **Airy functions** are computed from K_{1/3}/I_{1/3}, or from J_{1/3}/Y_{1/3} when |ph z| > 2π/3.
+* **Elliptic integrals** use Carlson's R_F, R_D and R_J with complex arguments.
+* **E₁** uses the power series or the continued fraction. Si, Ci and Fresnel use the power series for small |z|, and otherwise E₁ or erf.
+* **ψ^(m)** uses recurrence and then the asymptotic series.
+* **Hurwitz ζ**:
+  * Euler–Maclaurin for Re s ≥ 0.
+  * For Re s < 0 its partial sums cancel, so it uses other methods:
+    * Hermite's integral (DLMF 25.11.29) for |Im s| ≤ 8, with `a` first shifted into 0 < Re a ≤ 1.
+    * Hurwitz's Fourier formula (DLMF 25.11.9) for |Im s| > 8 and Re s ≤ −2, which avoids the e^{π|Im s|/2} cancellation of Hermite's integral.
+* **Li_s** uses the power series, or the expansion in log z, or inversion. The inversion uses Bernoulli polynomials for integer s and Jonquière's formula otherwise.
+* **Lambert W** uses Halley iteration. The start is the branch-point series or the asymptotic expansion.
+  * Near −1/e (|W + 1| < ½), the result is refined by Newton iteration on d = W + 1 against the residual e⁻¹g(d) − (z + 1/e), where g(d) = (d − 1)eᵈ + 1 is summed as a series. This form has no cancellation.
+  * z + 1/e is formed with 1/e split into two floating-point parts, so it is exact up to one rounding.
+* **Incomplete gamma** uses the series or the Legendre continued fraction, and recurrence for a ≤ 0. Incomplete beta uses its continued fraction.
+* **Polynomials** are evaluated by their three-term recurrences in quaternion arithmetic, so they are exact polynomials in `q`.
+
+The added functions live in `include/quaternion/special_functions.hpp` and are tested by `tests/test_special2.cpp`.
 
 TODO: internal helper structure beyond what the README and headers describe.

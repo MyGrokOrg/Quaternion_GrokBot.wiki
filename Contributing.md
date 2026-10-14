@@ -6,5 +6,5 @@ What the repo shows:
 - **CI** (`.github/workflows/ci.yml`, on push to `main` and on PRs, ubuntu-24.04):
   - `test`: Debug + Release × {gcc-14, clang-18 libstdc++, clang-18 libc++}: configure, build, ctest, `cmake --install`.
   - `sanitizers`: g++-14 Debug with `-fsanitize=address,undefined`.
-- Tests (`tests/`, minimal framework in `test_framework.hpp`): `core`, `math`, `io`, `special`, plus `example_basic`. They build with `-Werror`, so warnings must be fixed.
+- Tests (`tests/`, minimal framework in `test_framework.hpp`): `core`, `math`, `io`, `special`, `special2`, plus `example_basic`. They build with `-Werror`, so warnings must be fixed.
 - Version lives in `CMakeLists.txt` (`project(Quaternion VERSION 1.0.0)`).

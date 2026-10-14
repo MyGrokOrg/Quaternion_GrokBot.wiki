@@ -16,6 +16,7 @@ Literals: `_i _j _k` (double), `_if _jf _kf` (float), `_il _jl _kl` (long double
 - Value: `real`, `unreal`, `abs`, `arg`, `norm`, `conj`, `proj`, `polar(rho, theta[, axis])`, `inverse`, `dot`, `cross`, `normalize`.
 - Transcendental: `exp`, `log`, `log10`, `sqrt`, `pow` (int / real / quaternion / complex), `sin cos tan`, `sinh cosh tanh`.
 - Special (`special_functions.hpp`): `asin acos atan asinh acosh atanh`, `expm1`, `log1p`, `cbrt`, `tgamma`, `lgamma`, `digamma`, `beta(q, b)` (real `b`), `erf`, `erfc`, `riemann_zeta`, `cyl_bessel_j(n, q)` (integer `n`).
+- More special functions (Bessel/Hankel/Airy, orthogonal polynomials, elliptic integrals, exponential/sine/cosine/Fresnel integrals, polygamma, Hurwitz zeta, polylog, Lambert W, incomplete gamma/beta): see the table below.
 
 ## I/O and formatting
 - `operator<<` prints `(a,b,c,d)`; `operator>>` reads `a`, `(a)` … `(a,b,c,d)` and sets `failbit` on bad input.
@@ -28,12 +29,75 @@ Q r = quat::polar(1.0, std::numbers::pi / 4, 1.0_k);   // 90° about z
 Q v = r * 1.0_i * conj(r);                              // ≈ (0,0,1,0)
 ```
 
-## Limitations (from README)
-- No mixed-precision binary operators (convert explicitly); compound assignments do accept them.
-- Fully qualified `std::get<I>(q)` does not compile; use `quat::get`, ADL or structured bindings.
-- Transcendentals are not `constexpr` (arithmetic, `norm`, `conj`, `inverse`, `dot`, `cross`, integer `pow` are).
-- No C99 Annex G style inf/NaN handling beyond `proj` and `abs`.
-- On libc++, `long double` `asin/acos/asinh/acosh` are only ~1e-16 accurate.
-- No non-integer-order Bessel, Legendre or elliptic functions.
+## More special functions (added in a4def46 / a3e8bbc)
+
+These also use axis reduction. Real parameters such as orders, degrees, moduli and `a`, `b` stay real; the argument shown as `q` is the quaternion. Integer orders and degrees are `unsigned`. Floating orders accept any floating type.
+
+| Function | Quaternion argument | Notes |
+|---|---|---|
+| `cyl_bessel_j(ν, q)`, `cyl_neumann(ν, q)` | `q` | J_ν, Y_ν for real ν (negative allowed), principal branches with the cut on (−∞, 0]. `cyl_bessel_j(int n, q)` still uses the integer-order kernel. |
+| `cyl_bessel_i(ν, q)`, `cyl_bessel_k(ν, q)` | `q` | I_ν, K_ν. |
+| `cyl_hankel_1(ν, q)`, `cyl_hankel_2(ν, q)` | `q` | H⁽¹⁾ = J + iY and H⁽²⁾ = J − iY, where *i* is the axis of `q`; they are never real. |
+| `sph_bessel(n, q)`, `sph_neumann(n, q)`, `sph_hankel_1/2(n, q)` | `q` | j_n, y_n, h_n = √(π/2q) × the order n+½ function. |
+| `airy_ai(q)`, `airy_bi(q)` | `q` | Entire. |
+| `legendre(l, q)`, `assoc_legendre(l, m, q)` | `q` | P_l and P_l^m = (1−q²)^{m/2} d^m P_l/dq^m with no Condon–Shortley phase, which is the `std::assoc_legendre` convention. Odd m uses the principal square root. |
+| `sph_legendre(l, m, θ)` | `θ` | Y_l^m(θ, 0) including the (−1)^m phase, as `std::sph_legendre`. |
+| `hermite(n, q)`, `laguerre(n, q)`, `assoc_laguerre(n, m, q)` | `q` | Physicists' H_n and generalized L_n^m. |
+| `chebyshev_t(n, q)`, `chebyshev_u(n, q)` | `q` | T_n, U_n. |
+| `comp_ellint_1(k)`, `comp_ellint_2(k)` | modulus `k` | K(k), E(k), with the modulus convention of `<cmath>` (m = k²). |
+| `comp_ellint_3(k, ν)` | characteristic `ν` | Π(ν, k) = ∫₀^{π/2} dθ / ((1 − ν sin²θ)√(1 − k² sin²θ)), the `<cmath>` convention. Real `k`. |
+| `ellint_1(k, φ)`, `ellint_2(k, φ)` | amplitude `φ` | F(φ, k), E(φ, k). Real `k`. The amplitude is reduced modulo π. |
+| `ellint_3(k, ν, φ)` | characteristic `ν` | Π(ν, φ, k). Real `k` and `φ`. |
+| `expint(q)` | `q` | Ei. On the real axis it is the real principal value, as `std::expint`; elsewhere Ei(z) = −E₁(−z) ± iπ. |
+| `expint(n, q)` | `q` | E_n (E₁ is the exponential integral E1). |
+| `sinint(q)`, `cosint(q)` | `q` | Si (entire), Ci (cut on (−∞, 0]). |
+| `fresnel_s(q)`, `fresnel_c(q)` | `q` | S, C with the kernel sin(πt²/2), cos(πt²/2). |
+| `polygamma(m, q)`, `trigamma(q)` | `q` | ψ^(m). |
+| `hurwitz_zeta(s, a)` | `s` | ζ(s, a) for real `a`. |
+| `polylog(s, q)` | `q` | Li_s for real `s` (integer or not), with the cut on [1, ∞). |
+| `lambert_w(q)`, `lambert_w(k, q)` | `q` | W_k for any integer branch k, using the branch conventions of mpmath and Corless et al. W₀ is real on [−1/e, ∞) and W₋₁ is real on [−1/e, 0). |
+| `tgamma_upper(a, q)`, `tgamma_lower(a, q)` | `q` | Γ(a, q) for any real a (including a ≤ 0), and γ(a, q) for a not a non-positive integer. |
+| `gamma_p(a, q)`, `gamma_q(a, q)` | `q` | Regularized P and Q for a > 0. |
+| `ibeta(a, b, q)`, `ibetac(a, b, q)` | `q` | Regularized I_q(a, b) and 1 − I_q(a, b) for a, b > 0. |
+
+## Accuracy of the additional special functions
+
+**Accuracy** was measured against mpmath at about 300 random points per function. The table gives the worst relative error.
+
+| | double | long double (x87) | sampled region |
+|---|---|---|---|
+| J, Y, I, K, H⁽¹⁾, H⁽²⁾ (−12 ≤ ν ≤ 12) | 9e-14 (J near a real zero), otherwise ≤ 2e-14 | 1.2e-17 | \|Re z\|, Im z ≤ 30 |
+| Ai | 3e-14 | 3e-17 | ≤ 15 |
+| Bi | 5e-12 (near zeros on the negative axis) | 7e-17 | ≤ 15 |
+| K, E, F, E(φ), Π | 3e-15 | 1e-18 | ≤ 3 to 6 |
+| E₁, Ei, Si, Ci | 6e-15 | 5e-18 | ≤ 30 to 40 |
+| Fresnel S, C | 3e-14 | 1e-17 | ≤ 5 |
+| ψ^(m), m ≤ 6 | 1.4e-12 (next to poles) | 8e-18 | ≤ 20 |
+| Hurwitz ζ, −25 ≤ Re s ≤ 6 | 3e-14 (2e-13 next to a zero in `a`; 1.4e-13 for −2 < Re s < 0 with \|Im s\| > 8) | 1.6e-16 | \|Im s\| ≤ 30, 0.05 ≤ a ≤ 5 |
+| Li_s, −3 ≤ s ≤ 6 | 1e-12 | 2e-16 | \|z\| ≤ 6 |
+| Lambert W, branches −3 … 2 | 2e-16 | 1e-19 | \|z\| ≤ 50 |
+| Lambert W next to −1/e (\|z + 1/e\| from 1e-19 to 0.3; branches 0, ±1) | 3 ulp | 3 ulp | |
+| Li_s, non-integer 3 < s ≤ 25, e^5.5 < \|z\| < e^40 | 3e-14 | 1.2e-17 | |
+| Γ(a, z), γ(a, z), −4 ≤ a ≤ 8 | 8e-13 | 7e-17 | ≤ 20 |
+| I_x(a, b), 0.2 ≤ a, b ≤ 6 | 6e-15 | 2e-18 | \|x\| ≤ 1.5 |
+
+Accuracy degrades in these cases:
+
+* **Hurwitz ζ for −2 < Re s < 0 with |Im s| > 8.** This strip still uses Euler–Maclaurin and is good to about 1e-13. Error relative to |ζ| also grows next to the zeros of ζ(s, ·), which is expected. The internal complex-`a` path (used by Li_s with real s, so Im s = 0) has no accuracy loss. With complex `a` and |Im s| > 8 and Re s < 0, accuracy would degrade, but no public function reaches that case.
+* **Bessel functions.** The quadrature behind K_ν is adaptive, and the J/I continued fractions need O(|z|) terms, so large |z| or |ν| is slow but still accurate.
+* **Lambert W at −1/e.** W is computed to a few ulp of the exact value for the given floating-point input. Because W ≈ −1 + √(2e(z + 1/e)), an input rounding error δ moves the true W by about √(2e)·δ/(2√|z + 1/e|). That error comes from the input, not from this library. Also, a quaternion argument q = a + |v|u can only reach one side of the cut along (−∞, −1/e], namely the |v| ≥ 0 side. So branches k and −k are related by conjugation when the axis is reversed.
+* **Γ(a, z) for a within 1e-3 of a negative integer** near the negative real axis. It uses the recurrence, with some cancellation.
+
+**Not provided.** Elliptic integrals with two quaternion parameters and Hurwitz ζ with a quaternion `a` are not provided, since axis reduction needs a single quaternion argument.
+
+## Known limitations (from README "Notes and limitations")
+
+* Mixed-precision binary operators such as `quaternion<float> * quaternion<double>` are not provided, which matches `std::complex`. Convert one operand explicitly. The compound assignments do accept other precisions.
+* The standard forbids adding overloads to namespace `std`, so `std::get<I>(q)` written fully qualified does not compile. Use `quat::get`, ADL, or structured bindings.
+* The special functions lift a complex kernel in one argument. Every other parameter (an order, a degree, the modulus `k`, the Hurwitz `a`, the incomplete gamma/beta `a` and `b`) must be real.
+* **libc++ and `long double`.** libc++ 18/19 gives only double-precision `std::numbers` constants for `long double`, and it divides `complex<long double>` values in double precision. This library therefore carries its own constants and uses its own complex division (Smith's algorithm) in every kernel. One effect remains: on libc++, `long double` `asin`, `acos`, `asinh` and `acosh` are only as accurate as libc++'s own versions, about 1e-16. They are correct to a few ulp with libstdc++.
+* The transcendental functions are not `constexpr`, because `<cmath>` is not `constexpr` until C++26. All arithmetic, `norm`, `conj`, `inverse`, `dot`, `cross` and integer `pow` are `constexpr`.
+* No special IEEE handling of infinities and NaNs (C99 Annex G style) is done beyond `proj` and `abs`.
+* In a `std::format` spec, the width applies to each component, not to the whole quaternion.
 
 See the README for branch cuts and measured accuracy, and `examples/basic.cpp`.
