@@ -26,7 +26,9 @@ tests/                                    test_core, test_math, test_io, test_sp
 Write `q = a + u·θ`, with `u` the unit vector part and θ = ‖v‖.
 - **Transcendentals** (`exp`, `log`, `sqrt`, `pow`, trig, hyperbolic) are closed-form on that axis and agree exactly with `std::complex` on the `i` axis; real args use the `i` axis.
 - **Special functions** use *axis reduction*: evaluate a complex kernel at `a + i|v|`, then map back: `f(q) = Re f(a+i|v|) + u·Im f(a+i|v|)`. Kernels run only on the closed upper half-plane; on real-axis cuts the result is the limit from above.
-- Some kernels call `std::complex` (asin, acos, asinh, acosh); others are custom (atan/atanh, gamma family with reflection, erf/erfc via Maclaurin/Lentz CF, zeta via Borwein η + functional equation, Bessel J_n via series/Miller recurrence).
+- Core kernels (as of f5bcc27): `asin`/`acos` use Hull–Fairgrieve–Tang (1997), with `asinh z = −i·asin(iz)` and `acosh` from `acos`; `atan`/`atanh` have their own log1p kernels. `tgamma` = exp(log Γ) with log Γ carried in double-length (hi + lo, FMA-based) arithmetic, reflection with sin πz in split exponential form; `lgamma` for Re z < −4000 uses reflection and picks the 2πi multiple from Stirling's formula; `erf`/`erfc` form exp(−z²) with z² split exactly by FMA and sum the Maclaurin series in double-length, otherwise the Laplace CF (modified Lentz); `riemann_zeta` uses Borwein η with double-length phases Im(s)·log k and functional-equation exponent, term count capped at 6000 (|Im s| up to about 6,700); Bessel J_n via series/Miller recurrence.
+- Incomplete Γ(a, z) for a ≤ ½ (outside the CF sector): power series around the nearest pole a = −n + δ, with the Γ(a) pole and the k = n term combined analytically (replaces the old downward recurrence).
+- Vector norm |v| (`detail::vabs`) uses nested two-argument `std::hypot` (be98a25), because libc++ 18's three-argument `hypot` does not scale and overflowed/underflowed (e.g. float beyond about 2^±64).
 - The library carries its own `long double` constants and Smith's complex division, to avoid libc++ 18/19 precision issues.
 
 ## Algorithms for the additional special functions (README "Methods")
