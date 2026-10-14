@@ -227,6 +227,23 @@ Other examples: ζ at s = −10⁻⁷ went from 2.6e6 ulp to 0.3. Li_s at s = 3.
 * **Documented limit:** another Bessel intermediate can still overflow just below the largest double. Y_ν at ν = 84.5, |z| ≈ 0.014 gives −inf for Im Y ≈ −1.87e307 (seed 1304285165, clang-18/libc++).
 * **Airy in long double:** the largest fuzz error seen was 69.6 ε at z ≈ −18.6 + 5.8i. This is conditioning (91cad1a): mpmath gives a condition number |z·Ai′(z)/Ai(z)| of 86.2 there (|z|^{3/2} = 86.3). Over 200 inputs perturbed by up to 10⁻³ around that point, errors stayed below 1.03 × condition × ε (median 0.3), in double and long double, on libstdc++ and libc++. The same point gives 8.4 ε with gcc-14/libstdc++. The fuzz bound is now 128 ε.
 
+## Fix: Hurwitz ζ with FMA contraction (1adef77, from CHANGELOG.md)
+
+With GCC 14 and `-march=haswell`, `hurwitz_zeta` returned `-inf` in float and double at s = −1.75 + 120i and −1.25 + 120i (a = 1.25), and double errors reached 25–103 |s|ε at |Im s| = 20 and 120. The Hermite-integral path subtracted (a − it)^{−s} − (a + it)^{−s} as two exponentials; GCC's FMA contraction rounded the two conjugate products differently, leaving a 1-ulp gap that, divided by ≈ 2πt near t = 1e-320, overflowed. The difference is now computed as 2·e^{−s·c}·sinh(s·d) (c = log|a + it|, d = i·atan(t/a); for complex `a`, d via `log1p`), so it no longer comes from a subtraction. No compiler flags or pragmas were added.
+
+Errors against mpmath (161 references in `test_special2`, worst in |s|ε):
+
+| Build | Before | After |
+|---|---|---|
+| GCC 14 `-march=haswell`, float | inf | 0 |
+| GCC 14 `-march=haswell`, double | inf (2 × `-inf`; others up to 103) | 2.58 |
+| GCC 14 `-march=haswell`, long double | 3.69 | 3.69 |
+| Without FMA, double / long double | 2.58 / 3.69 | 2.58 / 3.69 |
+
+A random sweep of 150 points gives double max 1.89 → 1.87 without FMA and 2.27 → 1.87 with FMA, and long double 2.1 → 1.78.
+
+**Speed** (new/old time, median of 5, `-O3`): `hurwitz(−7/4+120i, 1.25)` 0.20–0.23 in double and 0.14 in long double; `hurwitz(−1/2+20i, 2.75)` 0.54–0.91 in double and 0.91–0.93 in long double; `polylog(1/2, −3+i)` is unchanged (0.88–1.03).
+
 ## constexpr (0319fc7)
 
 Constexpr on every supported toolchain (GCC 14, Clang 18/19, libstdc++ and libc++, C++23), checked with `static_assert` in `tests/test_constexpr.cpp`:
