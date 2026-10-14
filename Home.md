@@ -26,3 +26,4 @@ auto [w, x, y, z] = p;
 - [[Setup and Installation|Setup-and-Installation]]
 - [[Usage]] (includes accuracy tables and Known limitations)
 - [[Contributing]]
+- [[Changelog]]
