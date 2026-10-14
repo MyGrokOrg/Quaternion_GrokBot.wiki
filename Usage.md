@@ -225,7 +225,23 @@ Other examples: ζ at s = −10⁻⁷ went from 2.6e6 ulp to 0.3. Li_s at s = 3.
 
 * **Fixed (3bcefb2, seed 2871196519):** `cyl_neumann`/`cyl_hankel_1` at large order and tiny |z| returned NaN when H⁽¹⁾_{ν+1} overflowed but the result did not (e.g. ν ≈ 75, |z| ≈ 4.4e-3, Y ≈ −1.24e306). J, then below the smallest normal number, is returned as 0, and Y/H⁽¹⁾ are now exact to < 1e-12. Test `neumann_near_overflow`.
 * **Documented limit:** another Bessel intermediate can still overflow just below the largest double. Y_ν at ν = 84.5, |z| ≈ 0.014 gives −inf for Im Y ≈ −1.87e307 (seed 1304285165, clang-18/libc++).
-* **Airy in long double:** the largest fuzz error seen was 69.6 ε at z ≈ −18.6 + 5.8i. The CHANGELOG attributes it to the condition number growing like |z|^{3/2}, and the fuzz bound is now 128 ε.
+* **Airy in long double:** the largest fuzz error seen was 69.6 ε at z ≈ −18.6 + 5.8i. This is conditioning (91cad1a): mpmath gives a condition number |z·Ai′(z)/Ai(z)| of 86.2 there (|z|^{3/2} = 86.3). Over 200 inputs perturbed by up to 10⁻³ around that point, errors stayed below 1.03 × condition × ε (median 0.3), in double and long double, on libstdc++ and libc++. The same point gives 8.4 ε with gcc-14/libstdc++. The fuzz bound is now 128 ε.
+
+## constexpr (0319fc7)
+
+Constexpr on every supported toolchain (GCC 14, Clang 18/19, libstdc++ and libc++, C++23), checked with `static_assert` in `tests/test_constexpr.cpp`:
+* all arithmetic, including the Annex G division with its power-of-two scaling (constant evaluation used to compute `p * inverse(q)`; it now runs the same algorithm as at run time);
+* comparisons, `conj`, `norm`, `dot`, `cross` and `inverse`;
+* `abs`, `normalize` and `proj` (new);
+* integer `pow`;
+* construction, access, the tuple protocol and the literals.
+
+Runtime results and code are unchanged: the constexpr helpers run only under `if consteval`, and at run time the same `std::` calls run as before.
+
+**Where compile time and run time can differ:**
+* **FMA builds** (e.g. `-march=haswell`, `-march=native`): the compiler may fuse the runtime product and the division's sums into FMAs, which constant evaluation never does, so the last bits can differ. Without FMA they are identical.
+* **`abs`:** the constexpr `hypot` is correctly rounded, and glibc's isn't always, so they differ by 1 ulp in about 0.2–0.4% of inputs. In all 300 double cases checked with mpmath, the constexpr one was closer.
+* **Special values:** an operation that would produce a NaN (and, on GCC, an overflow to infinity) is not a constant expression, so Annex G special-value results are runtime-only.
 
 ## Known limitations (from README "Notes and limitations")
 
@@ -233,7 +249,7 @@ Other examples: ζ at s = −10⁻⁷ went from 2.6e6 ulp to 0.3. Li_s at s = 3.
 * The standard forbids adding overloads to namespace `std`, so `std::get<I>(q)` written fully qualified does not compile. Use `quat::get`, ADL, or structured bindings.
 * The special functions lift a complex kernel in one argument. Every other parameter (an order, a degree, the modulus `k`, the Hurwitz `a`, the incomplete gamma/beta `a` and `b`) must be real.
 * **libc++ and `long double`.** libc++ 18/19 gives only double-precision `std::numbers` constants for `long double`, and it divides `complex<long double>` values in double precision. Its `long double` complex `asin`, `acos`, `asinh` and `acosh` are good to only about 1e-16, and they overflow for huge arguments. This library therefore carries its own constants, its own complex division (Smith's algorithm), and its own inverse trigonometric and hyperbolic kernels. All of them are a few ulp on every library.
-* The transcendental functions are not `constexpr`, because `<cmath>` is not `constexpr` until C++26. All arithmetic, `norm`, `conj`, `inverse`, `dot`, `cross` and integer `pow` are `constexpr`.
+* The transcendental functions are not `constexpr` (see [constexpr](#constexpr-0319fc7) and the feasibility note on [[Architecture]]).
 * Annex G special values cover the elementary functions and arithmetic, but not the other special functions (gamma, zeta, Bessel, …). With non-finite input these return whatever their kernels produce, usually NaN.
 * For large ‖v‖, `exp`, `sin`, `cos`, `sinh`, `cosh` and `tanh` inherit the conditioning of the rounded θ = ‖v‖: a relative error of ε·θ in `cos θ`/`sin θ`. These errors are unchanged by the Annex G work.
 * In a `std::format` spec, the width counts code points, not East Asian display widths. That only matters for a wide fill character or a locale with non-ASCII digits.

@@ -74,3 +74,17 @@ Write `q = a + u·θ`, with `u` the unit vector part and θ = ‖v‖.
 The added functions live in `include/quaternion/special_functions.hpp` and are tested by `tests/test_special2.cpp`.
 
 TODO: internal helper structure beyond what the README and headers describe.
+
+## constexpr design and feasibility (0319fc7, from README)
+
+**Design.** `<cmath>` is not usable in constant expressions on Clang or libc++, so constant evaluation uses small helpers in `quat::detail::cx` (`isnan`, `isinf`, `isfinite`, `signbit`, `fabs`, `copysign`, `logb`, `ilogb`, `scalbn`, `ldexp`, `frexp`, `sqrt`, `hypot`). They use `std::bit_cast` for float, double and x87 `long double`, with a slower exact fallback for other formats (where `signbit` can't see a NaN's sign). `scalbn`, `logb`, `frexp` and `sqrt` match glibc bit for bit over 200,000 inputs per type; `sqrt` and `hypot` are correctly rounded. They run only under `if consteval`. No `-ffp-contract=off` or pragma was added to library code, because that would change FMA-build results.
+
+**Feasibility of constexpr transcendentals** (October 2026, this project's toolchains):
+* **GCC 14** folds nearly all of `<cmath>` at compile time with libstdc++, as an MPFR-based extension, but not `nearbyint`, `rint` or `lgamma`. **Clang 18/19** folds only `abs` and classification with libstdc++, and only `isnan`/`isinf`/`isfinite` with libc++.
+* **Standard:** P0533 (C++23) covers only simple functions and isn't in libc++ 18/19. P1383R2 (C++26) adds the transcendentals but is still open in libc++ (llvm #105385) and libstdc++ (PR 110353).
+* **Special values never fold**, even on GCC: `log(0)`, `sqrt(-1)`, `exp(±1000)`, `sin(inf)`, `sin(NaN)`, `atanh(1)`, overflowing `fma`.
+* **Compile time vs run time:** GCC's folded results differ from glibc in 1,118 of 16,800 double and 1,604 of 16,800 long double results (800 inputs × 21 functions).
+* **Contraction:** the same code evaluated both ways differed in 2,047 of 4,000 double results with `-march=haswell`, and in 0 with `-ffp-contract=off`.
+* **Cost** of in-library constexpr exp/log/trig/hyperbolic/pow (with Payne–Hanek reduction): an estimated 1,500–2,500 lines plus mpmath tests.
+
+**Plan:** step 1 (everything without transcendentals) is done. Step 2, in-library transcendentals, is not planned. Step 3: once P1383 ships (`__cpp_lib_constexpr_cmath`), mark the elementary functions `constexpr` through `std::` and document possible 1-ulp differences. Step 4: formatting stays runtime-only; format-spec parsing is already constexpr, so a bad literal format string is a compile error.
