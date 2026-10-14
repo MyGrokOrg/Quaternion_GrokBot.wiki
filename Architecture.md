@@ -13,13 +13,13 @@ include/quaternion/special_functions.hpp  asin..atanh, expm1, log1p, cbrt, tgamm
                                           polylog, lambert_w, incomplete gamma/beta
 cmake/QuaternionConfig.cmake.in           package config for find_package(Quaternion)
 examples/basic.cpp                        built as example_basic, run as a test
-tests/                                    test_core, test_math, test_io, test_special, test_special2 + test_framework.hpp
+tests/                                    test_core, test_math, test_io, test_special, test_special2, test_annexg + test_framework.hpp
 .github/workflows/ci.yml                  CI
 ```
 
 ## Core design
 - `quaternion<T>` stores four `T`s (trivially copyable). All members `constexpr noexcept`; accessors `[[nodiscard]]`.
-- Operators are hidden friends, for every combination of quaternion, `T` and `std::complex<T>`. `p / q` = `p * inverse(q)`; `q *= r` / `q /= r` multiply on the right.
+- Operators are hidden friends, for every combination of quaternion, `T` and `std::complex<T>`. `p / q` = `p·conj(q)/‖q‖²` with power-of-two scaling of `q` (as C's `_Cdivd`; `p * inverse(q)` in constant expressions), and `*`/`/` apply the C11 G.5.1 `_Cmultd`/`_Cdivd` infinity recovery generalized to four components when the naive result is all-NaN; `q *= r` / `q /= r` multiply on the right.
 - Cayley–Dickson construction: `quaternion(z1, z2)` = `z1 + z2·j`; complex converts implicitly.
 
 ## Function evaluation (data flow)
@@ -30,6 +30,11 @@ Write `q = a + u·θ`, with `u` the unit vector part and θ = ‖v‖.
 - Incomplete Γ(a, z) (as of 6368066): the Legendre continued fraction is evaluated backwards from the term count found by modified Lentz (+25%), and z^a e^{−z} uses a double-length exponent. The fraction is used unless z is within about 3° of the negative real axis (1 + cos arg z ≤ 0.004) or |z| ≤ 2 (|z| ≤ 0.8 for arg z ≤ 0.6π); otherwise a power series: for a ≤ ½ around the nearest pole a = −n + δ with the Γ(a) pole and k = n term combined analytically; for a > ½ both the Kummer and the alternating series are evaluated and the one with smaller estimated rounding error kept, falling back to the fraction if both exceed 16 ε and |z| ≥ a/2.
 - Vector norm |v| (`detail::vabs`) uses nested two-argument `std::hypot` (be98a25), because libc++ 18's three-argument `hypot` does not scale and overflowed/underflowed (e.g. float beyond about 2^±64).
 - The library carries its own `long double` constants and Smith's complex division, to avoid libc++ 18/19 precision issues.
+
+## Annex G special values (cb36f0d)
+- Elementary functions, `*`, `/`, `abs`, `arg`, `proj` and `polar` map `q` to `z = a + i·b` (vector part zero; `b` = signed `i` component, `j`/`k` zeros flip when sign(Im f) ≠ sign(b)) or `z = a + i·|v|` (result `Re f + u·Im f`; `u` = ±1/√m on infinite components, NaN components get `Im f`, zero components give signed zeros, never 0·∞).
+- The library's own kernels are used, so libstdc++ and libc++ agree. `tan(q) = −u·tanh(u q)` and `tanh` use Kahan's overflow-free complex tanh; `sqrt` avoids cancellation; `abs` is a nested `hypot`.
+- Other special functions (gamma, zeta, Bessel, …) are not covered by Annex G handling.
 
 ## Algorithms for the additional special functions (README "Methods")
 
