@@ -39,11 +39,10 @@ Write `q = a + u·θ`, with `u` the unit vector part and θ = ‖v‖.
 * **Elliptic integrals** use Carlson's R_F, R_D and R_J with complex arguments.
 * **E₁** uses the power series or the continued fraction. Si, Ci and Fresnel use the power series for small |z|, and otherwise E₁ or erf.
 * **ψ^(m)** uses recurrence and then the asymptotic series.
-* **Hurwitz ζ**:
-  * Euler–Maclaurin for Re s ≥ 0.
-  * For Re s < 0 its partial sums cancel, so it uses other methods:
-    * Hermite's integral (DLMF 25.11.29) for |Im s| ≤ 8, with `a` first shifted into 0 < Re a ≤ 1.
-    * Hurwitz's Fourier formula (DLMF 25.11.9) for |Im s| > 8 and Re s ≤ −2, which avoids the e^{π|Im s|/2} cancellation of Hermite's integral.
+* **Hurwitz ζ** picks one of three methods:
+  * Hurwitz's Fourier formula (DLMF 25.11.9) for real `a`, Re s ≤ −2 and |Im s| > 8.
+  * Euler–Maclaurin for Re s ≥ ½ and |Im s| ≤ 15.
+  * Hermite's integral (DLMF 25.11.29) everywhere else. Before integrating, `a` is shifted by the recurrence so that Re a ≈ max(1, 1.3·|Im s|/2π). That makes the factor e^{|Im s|·atan(t/a)} small next to e^{−2πt}, so the integral does not cancel. The integrand is formed in logarithmic form so it cannot overflow for large |Im s|.
 * **Li_s** uses the power series, or the expansion in log z, or inversion. The inversion uses Bernoulli polynomials for integer s and Jonquière's formula otherwise.
 * **Lambert W** uses Halley iteration. The start is the branch-point series or the asymptotic expansion.
   * Near −1/e (|W + 1| < ½), the result is refined by Newton iteration on d = W + 1 against the residual e⁻¹g(d) − (z + 1/e), where g(d) = (d − 1)eᵈ + 1 is summed as a series. This form has no cancellation.
