@@ -3,6 +3,28 @@
 
 Accuracy figures are worst-case errors against mpmath on random exact inputs (300 points per region unless noted), double / x87 long double.
 
+## 0d3ae9b, 3bcefb2, cc12334, e3f6f45 — std::format width for the whole quaternion; mixed-precision operators
+
+* **Formatting (behavior change).**
+  * Fill, align and width now apply to the whole `(a,b,c,d)` text, not to each component. This matches `operator<<` and the P2197 proposal for `std::complex`. The default alignment is right.
+  * Sign, `#`, precision, `L` and type still apply to every component.
+  * Nested `{}`/`{n}` width and precision are supported, and so is a multi-byte fill.
+  * The `0` flag and non-floating types (`d`, `s`, `x`, …) are rejected with `std::format_error`.
+  * Before: `std::format("{:>4}", q)` gave `(   1,   2,   3,   4)`. It now gives `(1,2,3,4)`, because a width of 4 is narrower than the text. Use `{:>20}` to pad the whole quaternion.
+* **Mixed-precision operators.**
+  * `+ - * /` between `quaternion<T>` and a floating-point `U ≠ T` or `std::complex<U>`, in either order, return `quaternion<common_type_t<T, U>>`, computed in that type. `==` against those types also compares in the common type.
+  * Before: `quaternion<float> * 1.0` narrowed `1.0` to `float` silently. It is now a `quaternion<double>`.
+  * Integers still convert to `T`.
+  * `std::complex` has no mixed operators at all. The promotion follows the floating-point rule of [cmplx.over] (which applies to `pow` and friends). README explains the choice.
+* **Fix (found by the manual fuzz run for this change, seed 2871196519):** `cyl_neumann`/`cyl_hankel_1` at large order and tiny |z| returned NaN when H⁽¹⁾_{ν+1} overflowed but the result did not. Example: ν ≈ 75, |z| ≈ 4.4e-3, Y ≈ −1.24e306. J, which is then below the smallest normal number, is now returned as 0, and Y/H⁽¹⁾ are now exact to < 1e-12 (before: NaN). Test `neumann_near_overflow`.
+* **Fuzz script:**
+  * Results within 2¹² of the largest finite value are skipped. Another Bessel intermediate still overflows there: Y_ν at ν = 84.5, |z| ≈ 0.014 gives −inf for Im Y ≈ −1.87e307 (seed 1304285165, clang-18/libc++). This is a documented limit.
+  * Hurwitz ζ(s, a) with Re a < 0 is now measured against the largest term |a + n|^−s, because the terms cancel at its real zeros. One example from seed 1842008100: s = 0.83, a = −5.41, ζ ≈ 5.9e-4 measured 360 ε relative, which is about 1 ε of the largest term.
+  * The Airy bound is now 128 ε, because the condition number grows like |z|^{3/2}. The largest error seen was 69.6 ε in long double at z ≈ −18.6 + 5.8i.
+* **Tests:**
+  * `std_format`: 23 new checks across 3 types, including error cases.
+  * `mixed_precision`: result types via `static_assert`, values, complex on either side, equality, and `constexpr` use.
+
 ## 4078ad7, 5b474e4, 910afaa — Nightly mpmath fuzz job; fixes for ζ near 0, Li_s near integer s, and W₀
 
 * **Fuzz job.** `.github/workflows/fuzz.yml` runs nightly (cron 06:17 UTC) and on `workflow_dispatch` (optional `seed`, `samples`). It is a separate, non-gating workflow, with GCC 14/libstdc++ and Clang 18/libc++.

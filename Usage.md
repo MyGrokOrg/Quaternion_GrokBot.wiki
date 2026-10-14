@@ -22,10 +22,22 @@ Literals: `_i _j _k` (double), `_if _jf _kf` (float), `_il _jl _kl` (long double
 
 * `p / q` is `p·conj(q)/‖q‖²` with `q` first scaled by a power of two (as C's `_Cdivd`), so it does not overflow or underflow for large or tiny `q`. In a constant expression it is `p * inverse(q)`. `s / q` is `s * inverse(q)`.
 * `*` and `/` recover infinities as C11 Annex G (G.5.1) does; see [Infinities, NaNs and signed zeros](#infinities-nans-and-signed-zeros-c-annex-g).
+* **Mixed precision (0d3ae9b).** For a floating-point type `U` other than `T`, `quaternion<T> op U`, `U op quaternion<T>`, `quaternion<T> op std::complex<U>` and `std::complex<U> op quaternion<T>` (`op` is `+ - * /`) return `quaternion<std::common_type_t<T, U>>`, computed in that type. `==` against `U` or `std::complex<U>` also compares in the common type, so `quaternion<float>(0.1f) == 0.1` is false. `quaternion<T> op quaternion<U>` gives the wider type through the implicit widening constructor.
+  * Integers still convert to `T`, so `quaternion<float> * 2` stays `quaternion<float>`.
+  * Compound assignment keeps the left-hand type (`qf *= 0.5` converts `0.5` to `float`), as `std::complex<T>::operator*=` does.
+  * `std::complex` itself has no mixed operators. [cmplx.over] only promotes arguments of non-member functions such as `pow`; the library applies the floating-point part of that rule to its operators. See the README for the full rationale.
+
+> **Behaviour change (0d3ae9b):** `quaternion<float> * 1.0` used to narrow `1.0` to `float` silently. It is now a `quaternion<double>`.
 
 ## I/O and formatting
 - `operator<<` prints `(a,b,c,d)`; `operator>>` reads `a`, `(a)` … `(a,b,c,d)` and sets `failbit` on bad input.
-- `std::format("{:.2f}", q)` → `(1.00,2.00,3.00,4.00)`; the spec applies per component. Wide strings work.
+- `std::formatter<quaternion<T>, CharT>` (`char` and `wchar_t`) takes `[[fill]align][sign][#][width][.precision][L][type]`, split as in the P2197 proposal for `std::complex` (0d3ae9b):
+  - **Whole text:** fill, align and width apply to the whole `(a,b,c,d)`. Default alignment is right; the text is never truncated; the fill may be any single code point.
+  - **Each component:** sign, `#`, precision, `L` and type (`a A e E f F g G`).
+  - Width and precision may be nested fields (`{}` or `{n}`). The `0` flag and other types throw `std::format_error` (a compile error with a literal format string).
+  - Examples: `std::format("{:.2f}", q)` → `(1.00,2.00,3.00,4.00)`; `std::format("{:*^30.2f}", q)` → `****(1.00,2.00,3.00,4.00)*****`.
+
+> **Behaviour change (0d3ae9b):** `std::format("{:>4}", q)` used to pad each component, giving `(   1,   2,   3,   4)`. It now pads the whole quaternion, so it gives `(1,2,3,4)` because 4 is narrower than the text. Use `{:>20}` to pad the whole quaternion.
 
 ## Rotations
 ```cpp
@@ -209,15 +221,21 @@ Worst error in ε over 400 fuzz samples (seed 11), double / long double, before 
 
 Other examples: ζ at s = −10⁻⁷ went from 2.6e6 ulp to 0.3. Li_s at s = 3.00000001, z = −0.8 went from 6.9e13 / 1.2e15 to under 64. On a grid over 1 < \|z\| ≤ 6, 407 W₀ points were wrong before and none of 32,800 are now. The README now gives Li_s for −3 ≤ s ≤ 6 as ≤ 110 ε in the fuzz job, including s within 10⁻¹⁰ of an integer. Regression test: `fuzz_regressions_zeta_polylog_lambert` (17 mpmath references).
 
+## Fixes and limits found by the fuzz job in 0d3ae9b–e3f6f45 (from CHANGELOG.md)
+
+* **Fixed (3bcefb2, seed 2871196519):** `cyl_neumann`/`cyl_hankel_1` at large order and tiny |z| returned NaN when H⁽¹⁾_{ν+1} overflowed but the result did not (e.g. ν ≈ 75, |z| ≈ 4.4e-3, Y ≈ −1.24e306). J, then below the smallest normal number, is returned as 0, and Y/H⁽¹⁾ are now exact to < 1e-12. Test `neumann_near_overflow`.
+* **Documented limit:** another Bessel intermediate can still overflow just below the largest double. Y_ν at ν = 84.5, |z| ≈ 0.014 gives −inf for Im Y ≈ −1.87e307 (seed 1304285165, clang-18/libc++).
+* **Airy in long double:** the largest fuzz error seen was 69.6 ε at z ≈ −18.6 + 5.8i. The CHANGELOG attributes it to the condition number growing like |z|^{3/2}, and the fuzz bound is now 128 ε.
+
 ## Known limitations (from README "Notes and limitations")
 
-* Mixed-precision binary operators such as `quaternion<float> * quaternion<double>` are not provided, which matches `std::complex`. Convert one operand explicitly. The compound assignments do accept other precisions.
+* Mixed-precision operators cover floating-point scalars, `std::complex<U>` and `quaternion<U>`. Integers convert to `T`. The transcendental and special functions have no mixed-precision overloads.
 * The standard forbids adding overloads to namespace `std`, so `std::get<I>(q)` written fully qualified does not compile. Use `quat::get`, ADL, or structured bindings.
 * The special functions lift a complex kernel in one argument. Every other parameter (an order, a degree, the modulus `k`, the Hurwitz `a`, the incomplete gamma/beta `a` and `b`) must be real.
 * **libc++ and `long double`.** libc++ 18/19 gives only double-precision `std::numbers` constants for `long double`, and it divides `complex<long double>` values in double precision. Its `long double` complex `asin`, `acos`, `asinh` and `acosh` are good to only about 1e-16, and they overflow for huge arguments. This library therefore carries its own constants, its own complex division (Smith's algorithm), and its own inverse trigonometric and hyperbolic kernels. All of them are a few ulp on every library.
 * The transcendental functions are not `constexpr`, because `<cmath>` is not `constexpr` until C++26. All arithmetic, `norm`, `conj`, `inverse`, `dot`, `cross` and integer `pow` are `constexpr`.
 * Annex G special values cover the elementary functions and arithmetic, but not the other special functions (gamma, zeta, Bessel, …). With non-finite input these return whatever their kernels produce, usually NaN.
 * For large ‖v‖, `exp`, `sin`, `cos`, `sinh`, `cosh` and `tanh` inherit the conditioning of the rounded θ = ‖v‖: a relative error of ε·θ in `cos θ`/`sin θ`. These errors are unchanged by the Annex G work.
-* In a `std::format` spec, the width applies to each component, not to the whole quaternion.
+* In a `std::format` spec, the width counts code points, not East Asian display widths. That only matters for a wide fill character or a locale with non-ASCII digits.
 
 See the README for branch cuts and measured accuracy, and `examples/basic.cpp`.
