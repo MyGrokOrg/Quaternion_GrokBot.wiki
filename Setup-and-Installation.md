@@ -23,30 +23,6 @@
   * `abs` and `normalize` still call `std::hypot` at run time, as on every platform. A `constexpr` `abs` (correctly rounded) differs from the runtime one in 25 of the 256 test values, by 1 ulp each (glibc: at most 16).
 * **What is not tested on Windows.** Sanitizers, the benchmark job, FMA/AVX2 builds (`/arch:AVX2`) and the bit-identity comparison with the pre-constexpr header (Linux only). Other Windows toolchains (MinGW, 32-bit x86, ARM64) are not tested.
 
-**Benchmarks.** `-DQUATERNION_BUILD_BENCHMARKS=ON` builds `quaternion_bench`, a self-contained suite with no dependencies. It covers core operations, elementary functions, and special functions, including Bessel and ζ at small and large arguments and orders. Each case is repeated until `--min-time` seconds (default 0.2) have passed, and the report gives the mean ns per call. `--filter SUBSTR` selects cases by `group/case/type`, and `--json FILE` writes the results. CI runs the suite in a non-gating job and uploads `bench.json`/`bench.txt` as the `benchmark-results` artifact. The timings come from shared runners, so treat them as indicative only.
-
-**Nightly mpmath fuzz.** `.github/workflows/fuzz.yml` runs every night at 06:17 UTC and can also be started by hand (Actions → *Nightly mpmath fuzz* → *Run workflow*, with optional `seed` and `samples`). It is a separate workflow, so it never blocks a merge. `fuzz/fuzz.py` samples 22 special functions and the 17 elementary functions (`exp` … `atanh`) with exact binary inputs, including:
-* points exactly on the real axis, and |z| from 10⁻¹² to 400;
-* small, negative, half-integer and large (20–100) Bessel orders;
-* ζ next to s = 0 and s = 1, and Li_s with s next to an integer;
-* for the elementary functions, a tiny vector part (10⁻³⁰⁰ to 10⁻⁶, where the vector part of the result must stay relatively accurate) and points next to ±1, 0, π/2 and π.
-
-Each point is put on a random axis ±i, ±j, ±k, or (for a quarter of the points) on the oblique axis (2, 3, 6)/7, which also exercises the axis reduction. The C++ evaluator `fuzz/fuzz_eval.cpp` (target `quaternion_fuzz_eval`, built with the tests) computes the values, and the script compares them with mpmath at 40 digits. The bounds are in `BOUNDS` in `fuzz/fuzz.py`: 16 ε for the elementary functions (64 ε for `pow`), 64 ε for most special functions, 16 ε for Lambert W, 128 ε for Γ(a, z) and the Airy functions, 512 ε for Li_s, 64·|s| ε for Hurwitz ζ, and 2048 ε for Bessel orders ≥ 20. They are relative, except where this README documents absolute accuracy: oscillatory J/Y/I/K/Airy near their zeros are measured against the envelope, and Hurwitz ζ(s, a) with Re a < 0 against its largest term |a + n|^−s. Results within a factor 2¹² of the largest finite value are not compared, because Bessel intermediates can overflow there first (e.g. Y_ν at ν ≈ 85, |z| ≈ 0.014, where Y ≈ 1.9e307 comes out as ±inf). Any excess fails the job and is listed with its exact hex inputs. The seed is printed and written to the job summary, and `python3 fuzz/fuzz.py --exe build/quaternion_fuzz_eval --seed S --n N` reproduces a run locally. It runs with GCC 14 (libstdc++), Clang 18 (libc++), and two FMA builds, GCC 14 and Clang 19 with `-march=haswell` (the job first checks that the runner has FMA and AVX2). `log` and `log10` next to |z| = 1 are listed in the report but not failed (see [FMA audit](#fma-audit)). A further job, *fma-audit*, runs `fuzz/fma_audit.py` (described there) and writes its tables to the job summary; it is informational and never fails.
-
-```bash
-cmake -B build-bench -DCMAKE_BUILD_TYPE=Release -DQUATERNION_BUILD_BENCHMARKS=ON
-cmake --build build-bench --target quaternion_bench
-./build-bench/quaternion_bench --filter bessel --json bessel.json
-```
-
-Consume it with CMake:
-
-```cmake
-find_package(Quaternion 1.0 REQUIRED)            # after install
-# or: add_subdirectory(Quaternion_GrokBot)
-target_link_libraries(app PRIVATE Quaternion::quaternion)
-```
-
 ## Build, test, install
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release

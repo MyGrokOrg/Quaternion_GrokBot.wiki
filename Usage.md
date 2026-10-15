@@ -291,7 +291,7 @@ The harness fix (20959ac) means `expint` and Hurwitz ζ with Re s < 0 are now ac
 
 **Documented limits** (not caused by FMA; identical or nearly identical in all builds):
 
-* **`log`, `log10` next to |z| = 1.** log|z| is computed as log(hypot(x, y)), which is accurate only absolutely there: up to 1.47e6 ε (`log`) and 6.8e5 ε (`log10`) relative in double, and 1.14e8 and 1.78e8 ε in long double (fuzz, 250 points, seed 20261014; 3.11e4 and 1.7e5 ε on the audit's function regions). The fuzz job lists these but does not fail them.
+* **`log`, `log10` next to |z| = 1** (fixed in b6261b6–df82f57; see [log near |z| = 1](#log-and-log10-near-z--1-b6261b6df82f57-from-readme-and-changelogmd) below). log|z| was computed as log(hypot(x, y)), which was accurate only absolutely there.
 * **Special functions with a tiny vector part.** For `expint`, `cyl_bessel_j` with |z| > 16, `airy_ai` and `polylog`, the vector part of f(a + |v|u) for tiny |v| is accurate to about ε·|f| absolutely, not relative to its own size (worst 4.5e15, 1.51e149, 6.3e150 and 6.45e41 ε relative to the vector part, for |v| from 10⁻¹⁵⁰ to 10⁻⁶).
 * **`comp_ellint_2` next to k = 1.** E = R_F − (k²/3)·R_D, and both terms grow like log(1/k′) while E → 1, so the subtraction loses a few bits: 46.5 ε before and after.
 * **Relative error near zeros.** Measured relative to |f| without an envelope, Ci next to its zero 0.6165 (1.79e9 ε), `assoc_legendre` (3.98e7), `hermite` (6.77e3), `cyl_hankel_2` (252), `legendre` (220), `laguerre` (211) and `chebyshev_t` (173) reach large values only at points next to zeros; these are the same in all four builds and are absolute-accuracy limits, not FMA effects.
@@ -326,6 +326,61 @@ Supported toolchains are listed on [[Setup and Installation|Setup-and-Installati
   `vnorm3` was correctly rounded in all 3,000 double and 2,979 float test norms, at about the speed of the nested glibc `hypot` (1.0–1.35×, noisy). Linux builds keep `std::hypot`. The CRT's other functions weren't the cause: over 4,000 inputs each its worst errors are `sin` 0.66, `cos` 0.74, `sinh` 0.85, `cosh` 0.94, `exp` 0.52, `log` 0.5, `expm1` 2.27 and `log1p` 0.99 ulp.
 * **Fuzz on MSVC** (double, seed 20261014, 250 samples per function): 0 failures, and every function's worst error is within 1.5× of GCC 14's at the same seed (largest ratio `atan`, 1.56 vs 1.07 ε).
 * **Not tested on Windows:** sanitizers, benchmarks, `/arch:AVX2` (FMA) builds, the bit-identity job, MinGW, 32-bit x86 and ARM64. macOS is still on hold.
+
+## log and log10 near |z| = 1 (b6261b6–df82f57, from README and CHANGELOG.md)
+
+`log` used to compute ln‖q‖ as log(abs(q)). Next to ‖q‖ = 1 that cancels: abs(q) carries a rounding error of up to ulp(1)/2, so ln‖q‖ was accurate only absolutely (about 1e-16), not relative to its own size. For q = 0.99999999999999556 + 2⁻²³i, for example, the result was 0 instead of 2.52e-29.
+
+**Method.** For a finite q with a nonzero vector part and 0.49 ≤ ‖q‖² ≤ 2.02 (tested on the plain sum of squares), ln‖q‖ = ½·log1p(s) with s = a² + b² + c² + d² − 1:
+
+* each square is split exactly into p + e: with `std::fma` where the build has hardware FMA (`FP_FAST_FMA`, `__FMA__`, `__AVX2__`, AArch64 or ARM64; there the compiler may also contract Dekker's split, which would break it), and with Dekker's split otherwise and for x87 `long double` (which has no FMA instruction to contract into), so the same code serves GCC, Clang, MSVC and clang-cl;
+* the eight parts and −1 are summed by repeated error-free cascades (Ogita, Rump and Oishi's VecSum) until the remaining tail is below ε·|s|, usually after two passes, so s is rounded essentially once from its exact value however deep the cancellation;
+* `log10` is this result divided by ln 10, as before.
+
+Outside that range, and for real, zero, infinite or NaN arguments, nothing changed. The path is not `constexpr` (the transcendental functions are not; see [constexpr](#constexpr)), and on Windows the vector norm still comes from `vnorm3`.
+
+**Which results change.** Only for a finite q with a nonzero vector part and 0.49 ≤ ‖q‖² ≤ 2.02 (on the `i` axis, the same as the corresponding `std::complex` arguments):
+
+* `log(q)` and `log10(q)`: the real part only, by at most about ε absolutely (the old absolute error; relative to the result, the before figures below). The vector part is bit-identical (checked on 200,000 random quaternions with 0.5 ≤ ‖q‖ ≤ 2, double and long double). In the 20,000-point check below 19,980 of 20,000 points differ in their bits in at least one of float, double and long double.
+* `pow(q, x)`, `pow(q, p)`, `pow(q, complex)` and `pow(complex, p)`, for such a base: every component, because exp(p·log q) inherits the new real part, by about |p|·ε relative. 11,373 of 20,000 results differ for p in [−4, 4], and 17,986 of 20,000 for |p| from 10 to 1000. A real base (`pow(T x, p)`, or a quaternion with zero vector part), `pow(q, int)` and every other function are unchanged; no other function in the library calls `log` or `pow`. The other rows of the seed-20261014 fuzz report are identical.
+* The bit-identity goldens (`tests/bitident`) cover only the transcendental-free operations, so they and the haswell bit-identity job are unchanged; no hash needed updating.
+
+**Accuracy** (worst relative error in ε, before → after):
+
+| Check | Type | `log` | `log10` |
+|---|---|---|---|
+| Fuzz, seed 20261014, 250 points per function and type, `fuzz.py` before the new region | double | 1.47e6 → 0.907 | 6.8e5 → 1.26 |
+| | long double | 1.14e8 → 1.14 | 1.78e8 → 1.28 |
+| Fuzz, same seed and size, with the new \|z\|~1 region (real part checked on its own) | double | 4.5e15 → 0.907 | 4.5e15 → 1.26 |
+| | long double | 9.22e18 → 1.14 | 9.22e18 → 1.36 |
+| `fuzz/log_unit_check.py log`, 20,000 points, seed 1, real part | double | 3.56e16 → 0.98 | 3.56e16 → 1.68 |
+| | long double | 9.22e18 → 1.84 | 9.22e18 → 2.09 |
+| | float | 8.35e8 → 0.998 | 8.35e8 → 1.26 |
+
+The fuzz figures are the same in all four fuzz builds (GCC 14, Clang 18 with libc++, GCC 14 and Clang 19 with `-march=haswell`), and the `log_unit_check.py` figures are the same with GCC 14 (with and without `-march=haswell`), Clang 19 `-march=haswell` and Clang 18 with libc++. With the new region, the fuzz job at seed 20261014 went from 137 failures with the old header to 0. `fuzz/log_unit_check.py` draws quaternions with ‖q‖ = 1 ± 10⁻¹⁷…10⁻¹ in random 4D directions (a quarter complex, a quarter with a dominant real part), and ‖q‖ = 10^±0.15, half of those complex points whose x² + y² − 1 cancels beyond double length; its evaluator is `fuzz/log_unit_eval.cpp` (build command in the file). `test_math` checks five such points against mpmath to 4 ε in double and long double; 22 of those checks fail with the old header.
+
+**pow** (`fuzz/log_unit_check.py pow`, 20,000 points, the same ‖q‖ distribution; worst normwise relative error, and in brackets the relative error of ‖q^p‖, before → after):
+
+| p | double | long double |
+|---|---|---|
+| uniform in [−4, 4], seed 5 | 20.3 → 20.3 (4.23 → 1.71) | 22.1 → 22.2 (3.42 → 2.98) |
+| ±10^U(1, 3), seed 6 | 5.38e3 → 5.33e3 (702 → 266) | 4.78e3 → 4.78e3 (713 → 311) |
+
+The normwise error of `pow` is dominated by the angle p·arg q, which the change does not touch, so the worst cases stay; the modulus ‖q^p‖ = e^{p·ln‖q‖} is now as accurate as the product p·ln‖q‖ allows. In the fuzz job (bound 64 ε) `pow` stays at 16 ε in double and 21.4 ε in long double.
+
+**Speed** (`bench --filter elementary/log`, `elementary/pow`, `elementary/exp/`; medians of 5 alternating runs of the old and new header, `-O3`, new/old). `log_far` is the bench inputs scaled by 4 (unchanged path), `log_unit` and `pow_unit` the bench inputs moved next to ‖q‖ = 1; the plain bench inputs have 4 of 6 points in the new range.
+
+| Case, double / long double | GCC 14 | GCC 14 haswell | Clang 19 |
+|---|---|---|---|
+| `log` | 0.90 / 0.95 | 0.85 / 0.88 | 0.98 / 0.90 |
+| `log10` | 0.93 / 0.87 | 0.89 / 0.85 | 0.95 / 0.90 |
+| `log_unit` | 0.97 / 0.90 | 0.85 / 0.87 | 0.88 / 0.97 |
+| `log_far` (unchanged path) | 0.97 / 1.04 | 1.01 / 1.00 | 1.05 / 1.01 |
+| `pow` | 0.91 / 0.99 | 0.89 / 0.95 | 0.99 / 0.94 |
+| `pow_unit` | 1.00 / 0.97 | 0.89 / 0.93 | 0.98 / 0.95 |
+| `exp` (unchanged code, for comparison) | 1.41 / 0.96 | 1.01 / 0.97 | 0.98 / 1.01 |
+
+The new path is slightly faster than before because it skips abs(q), whose three `hypot` calls cost more than the exact squares, two cascades and `log1p`: GCC 14 double `log` 61.0 → 54.9 ns, `log_unit` 59.2 → 57.2 ns. A first version that iterated the cascades to ε²·|s| was 1.8–2.9× slower on these cases. The unchanged `exp` code shows the noise of the shared machine (1.41 with GCC 14 in double).
 
 ## Known limitations (from README "Notes and limitations")
 
