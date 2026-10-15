@@ -308,6 +308,25 @@ The harness fix (20959ac) means `expint` and Hurwitz ζ with Re s < 0 are now ac
 | `atan` | 0.51 / 0.47 | 0.43 / 0.49 | 0.51 / 0.47 |
 | elliptic integrals (6 cases) | 0.96–1.08 | 0.92–1.11 | 0.97–1.07 |
 
+## Windows: MSVC and clang-cl (e066b5c–fec8d7f, from README and CHANGELOG.md)
+
+Supported toolchains are listed on [[Setup and Installation|Setup-and-Installation]]. Things that behave differently on Windows:
+
+* **`long double` is `double`.** MSVC, and clang-cl, which follows its ABI, have no extended type, so `quaternion<long double>` is a binary64 quaternion with double accuracy, and its results equal `quaternion<double>`'s. The x87 code paths are compiled out, and tests against long-double references run at double tolerance.
+* **The Universal CRT's `hypot` is not correctly rounded.** It is 1 ulp off in 370 of 200,000 float and 32,576 of 200,000 double inputs (seed 42). `abs` and `normalize` still call `std::hypot` at run time, so they can be 1 ulp off there, and they have their own Windows reference hashes in `test_bitident`. A `constexpr` `abs`, which is correctly rounded, differs from the runtime one in 25 of the 256 test values (glibc: at most 16).
+* **Vector norm on Windows (`detail::vnorm3`, fff838a).** With the CRT's nested `hypot`, functions at large ‖v‖ inherited ‖v‖ times its error, and the first MSVC fuzz run failed 4 points. The vector norm now uses a correctly rounded three-term norm (exact squares, a double-length sum and one Newton step), on Windows only. Before → after, MSVC fuzz at seed 20261014 (double):
+
+  | Function | Before | After | Bound |
+  |---|---|---|---|
+  | `sinh` at ‖v‖ = 109 | 63.8 ε | 1.75 ε | 16 |
+  | `tgamma` at ‖v‖ = 25.6 | 69.1 ε | 2.51 ε | 64 |
+  | `riemann_zeta` at ‖v‖ = 237 and 250 | 482 and 486 ε | 4.02 ε overall | 64 |
+  | `tgamma_upper` | 6.01 ε | 2.24 ε | |
+
+  `vnorm3` was correctly rounded in all 3,000 double and 2,979 float test norms, at about the speed of the nested glibc `hypot` (1.0–1.35×, noisy). Linux builds keep `std::hypot`. The CRT's other functions weren't the cause: over 4,000 inputs each its worst errors are `sin` 0.66, `cos` 0.74, `sinh` 0.85, `cosh` 0.94, `exp` 0.52, `log` 0.5, `expm1` 2.27 and `log1p` 0.99 ulp.
+* **Fuzz on MSVC** (double, seed 20261014, 250 samples per function): 0 failures, and every function's worst error is within 1.5× of GCC 14's at the same seed (largest ratio `atan`, 1.56 vs 1.07 ε).
+* **Not tested on Windows:** sanitizers, benchmarks, `/arch:AVX2` (FMA) builds, the bit-identity job, MinGW, 32-bit x86 and ARM64. macOS is still on hold.
+
 ## Known limitations (from README "Notes and limitations")
 
 * Mixed-precision operators cover floating-point scalars, `std::complex<U>` and `quaternion<U>`. Integers convert to `T`. The transcendental and special functions have no mixed-precision overloads.
