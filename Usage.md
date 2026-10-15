@@ -82,7 +82,7 @@ A quaternion `q = a + v` is mapped to the complex number `z = a + i·|v|` and ba
 
 | Function | Notes |
 |---|---|
-| `asin acos atan asinh acosh atanh` | Branch cuts are those of `std::complex` (C99 Annex G). `asin` and `acos` use the algorithm of Hull, Fairgrieve and Tang (1997), with `asinh z = −i·asin(iz)` and `acosh` from `acos`. `atanh` and `atan` have their own kernels: `(log1p z − log1p(−z))/2`, with `atanh(1/z) ± iπ/2` for `|z| > 1`, and `atan z = −i·atanh(iz)`. They are accurate to a few ulp on every standard library. |
+| `asin acos atan asinh acosh atanh` | Branch cuts are those of `std::complex` (C99 Annex G). `asin` and `acos` use the algorithm of Hull, Fairgrieve and Tang (1997), with `asinh z = −i·asin(iz)` and `acosh` from `acos`. `atanh` and `atan` have their own kernels: `(log1p z − log1p(−z))/2`, with `atanh(1/z) ± iπ/2` for `|z| > 1`, and `atan z = −i·atanh(iz)`; for \|Re z\|, \|Im z\| < 2, `atanh` uses Kahan's forms ¼·log1p(4x/((1−x)² + y²)) and ½·atan2(2y, (1−x)(1+x) − y²), which do not cancel next to ±1 or for small Re z (f52ff86). They are accurate to a few ulp on every standard library, also for real arguments (which go through the Annex G path). |
 | `expm1(q)`, `log1p(q)` | Keep full relative accuracy for small `q`. |
 | `cbrt(q)` | Principal cube root (`cbrt(-8) = 1 + √3 i`), like `std::pow(z, 1/3)`. For real `x ≥ 0` it matches `std::cbrt`. |
 | `tgamma(q)` | Γ = exp(log Γ), with log Γ carried in double-length (hi + lo) arithmetic, so the size of log Γ costs no accuracy. Uses reflection `Γ(z)Γ(1−z) = π/sin πz` for `Re < ½`, with sin πz kept in split exponential form so it cannot overflow. Gives ±∞ at 0 and NaN at negative integers, like `<cmath>`. |
@@ -259,6 +259,54 @@ Runtime results and code are unchanged: the constexpr helpers run only under `if
 * **FMA builds** (e.g. `-march=haswell`, `-march=native`): the compiler may fuse the runtime product and the division's sums into FMAs, which constant evaluation never does, so the last bits can differ. Without FMA they are identical.
 * **`abs`:** the constexpr `hypot` is correctly rounded, and glibc's isn't always, so they differ by 1 ulp in about 0.2–0.4% of inputs. In all 300 double cases checked with mpmath, the constexpr one was closer.
 * **Special values:** an operation that would produce a NaN (and, on GCC, an overflow to infinity) is not a constant expression, so Annex G special-value results are runtime-only.
+
+## FMA audit (30e5748–c7c27d6, from README and CHANGELOG.md)
+
+After the Hurwitz ζ fix (1adef77), every place that subtracts nearly equal values was checked in FMA and non-FMA builds. `fuzz/fma_audit.py` runs the same exact inputs through four builds (GCC 14 and Clang 19 at `-O2`, each without and with `-march=haswell`) and compares each with mpmath. Figures are double, worst error in ε, 300 points per site or function, seed 1.
+
+**Fixed** (before → after):
+
+| Site | Before | After |
+|---|---|---|
+| `erfc`, 0.4 ≤ \|Re z\| ≤ 1.3 | 19.4 (no FMA), 47.9 (GCC haswell); FMA-sensitive | 8.46, 12.3 (10.6 Clang haswell); results differing between builds 256/300 → 23/300 |
+| `erf`, tiny vector part | 76.5 | 17.7 |
+| `comp_ellint_1`, k next to ±1 | 7.28e5 | 2.45 |
+| `comp_ellint_3`, real k next to ±1 | 7.6e5 (no FMA), 6.54 / 6.27 (haswell); FMA-sensitive | 6.66 / 6.54 / 6.27 |
+| `ellint_1`, k next to 1, φ next to π/2 | 5.39e11 | 4.68 |
+| `ellint_2`, φ next to π/2 | 8.35 | 7.64 |
+| `ellint_3`, k next to 1, ν sin²φ next to 1 (÷ conditioning in φ) | 1.19e6 | 0.406 |
+| `atanh`, z next to ±1 with \|z\| > 1 | 8.5e4 | 0.471 |
+
+* `erf`/`erfc` (30e5748): the double-length Maclaurin series now covers \|Re z\| < 5/4 with \|z\| < 4 instead of the long continued fraction, and `erfc` there is 1 − erf rounded once.
+* Elliptic integrals (373339b): k′² = (1 − k)(1 + k), 1 − k² sin²φ = k′² + (k cos φ)², the reduced amplitude uses (−1)^m sin φ and (−1)^m cos φ, and 1 − ν sin²φ in Π is formed without cancellation.
+* `atanh` and `atan` (f52ff86): Kahan's forms for \|Re z\|, \|Im z\| < 2.
+* Over the 64 audited functions, `erf` and `erfc` were the only FMA-sensitive ones (erf 14.6 → 7.66 without FMA, 29.4 → 8.58 GCC haswell; erfc 22.8 → 7.77, 49.3 → 4.7); none is now. About 30 other sites were checked and are fine; the full list is in the README's *FMA audit* section.
+
+**Found by the new elementary-function fuzz regions** (`fuzz/fuzz.py`, 250 points per function and type, seed 20261014), both fixed in f52ff86:
+
+* **libc++, real arguments.** Real arguments of `asin`, `acos`, `asinh`, `acosh`, `atanh` and `atan` go through the Annex G path, which called the `std::complex` functions instead of this library's kernels; on libc++ that gave 50 failures, now 0. Clang 18 with libc++, double: `asin` 3.23e3 → 1.87, `asinh` 812 → 1.65, `acosh` 2.29e6 → 1.27, `atanh` 912 → 1.38; long double: `asin` 73.7 → 1.68, `asinh` 2.78e3 → 1.56, `acosh` 4.04e7 → 1.4, `atanh` 2.67e3 → 1.42.
+* **`atan` with a tiny vector part** (every library): double 4.5e15 → 1.07 (1.08 haswell), long double 9.22e18 → 1.51.
+
+The harness fix (20959ac) means `expint` and Hurwitz ζ with Re s < 0 are now actually checked; at seed 20261014 `expint` reaches 6.4 ε (7.87 GCC haswell, 9.36 Clang haswell) in double and 12 ε in long double, and Hurwitz ζ 114 ε (double) and 72.7 ε (long double), within its 64·\|s\| ε bound.
+
+**Documented limits** (not caused by FMA; identical or nearly identical in all builds):
+
+* **`log`, `log10` next to |z| = 1.** log|z| is computed as log(hypot(x, y)), which is accurate only absolutely there: up to 1.47e6 ε (`log`) and 6.8e5 ε (`log10`) relative in double, and 1.14e8 and 1.78e8 ε in long double (fuzz, 250 points, seed 20261014; 3.11e4 and 1.7e5 ε on the audit's function regions). The fuzz job lists these but does not fail them.
+* **Special functions with a tiny vector part.** For `expint`, `cyl_bessel_j` with |z| > 16, `airy_ai` and `polylog`, the vector part of f(a + |v|u) for tiny |v| is accurate to about ε·|f| absolutely, not relative to its own size (worst 4.5e15, 1.51e149, 6.3e150 and 6.45e41 ε relative to the vector part, for |v| from 10⁻¹⁵⁰ to 10⁻⁶).
+* **`comp_ellint_2` next to k = 1.** E = R_F − (k²/3)·R_D, and both terms grow like log(1/k′) while E → 1, so the subtraction loses a few bits: 46.5 ε before and after.
+* **Relative error near zeros.** Measured relative to |f| without an envelope, Ci next to its zero 0.6165 (1.79e9 ε), `assoc_legendre` (3.98e7), `hermite` (6.77e3), `cyl_hankel_2` (252), `legendre` (220), `laguerre` (211) and `chebyshev_t` (173) reach large values only at points next to zeros; these are the same in all four builds and are absolute-accuracy limits, not FMA effects.
+
+**Speed**, new/old (medians of 5 alternating runs, `-O3`, shared machine, so treat as rough):
+
+| Case | GCC 14 | GCC 14 haswell | Clang 19 |
+|---|---|---|---|
+| `erf` (bench inputs), double / long double | 0.59 / 0.56 | 0.61 / 0.55 | 0.56 / 0.57 |
+| `erf(0.8+1.5i)` | 0.42 / 0.29 | 0.35 / 0.31 | 0.28 / 0.35 |
+| `erfc(0.6+0.5i)` | 0.12 / 0.08 | 0.10 / 0.08 | 0.08 / 0.09 |
+| `erfc(2.5+i)`, `erfc(0.6+5i)` (unchanged path) | 0.97–1.06 | 0.97–1.01 | 1.01–1.03 |
+| `atanh` | 0.43 / 0.45 | 0.35 / 0.44 | 0.43 / 0.42 |
+| `atan` | 0.51 / 0.47 | 0.43 / 0.49 | 0.51 / 0.47 |
+| elliptic integrals (6 cases) | 0.96–1.08 | 0.92–1.11 | 0.97–1.07 |
 
 ## Known limitations (from README "Notes and limitations")
 
