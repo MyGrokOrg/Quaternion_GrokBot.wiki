@@ -308,7 +308,7 @@ The harness fix (20959ac) means `expint` and Hurwitz ζ with Re s < 0 are now ac
 | `atan` | 0.51 / 0.47 | 0.43 / 0.49 | 0.51 / 0.47 |
 | elliptic integrals (6 cases) | 0.96–1.08 | 0.92–1.11 | 0.97–1.07 |
 
-## Windows: MSVC and clang-cl (e066b5c–fec8d7f, from README and CHANGELOG.md)
+## Windows: MSVC and clang-cl (e066b5c–734ed05, from README and CHANGELOG.md)
 
 Supported toolchains are listed on [[Setup and Installation|Setup-and-Installation]]. Things that behave differently on Windows:
 
@@ -324,8 +324,26 @@ Supported toolchains are listed on [[Setup and Installation|Setup-and-Installati
   | `tgamma_upper` | 6.01 ε | 2.24 ε | |
 
   `vnorm3` was correctly rounded in all 3,000 double and 2,979 float test norms, at about the speed of the nested glibc `hypot` (1.0–1.35×, noisy). Linux builds keep `std::hypot`. The CRT's other functions weren't the cause: over 4,000 inputs each its worst errors are `sin` 0.66, `cos` 0.74, `sinh` 0.85, `cosh` 0.94, `exp` 0.52, `log` 0.5, `expm1` 2.27 and `log1p` 0.99 ulp.
-* **Fuzz on MSVC** (double, seed 20261014, 250 samples per function): 0 failures, and every function's worst error is within 1.5× of GCC 14's at the same seed (largest ratio `atan`, 1.56 vs 1.07 ε).
-* **Not tested on Windows:** sanitizers, benchmarks, `/arch:AVX2` (FMA) builds, the bit-identity job, MinGW, 32-bit x86 and ARM64. macOS is still on hold.
+* **Fuzz on Windows** (double, seed 20261014, 250 samples per function; updated in 3a350d5–734ed05): 0 failures in all five Windows builds (MSVC, MSVC `/arch:AVX2 /fp:contract` and clang-cl `/arch:AVX2` on x64, MSVC and clang-cl on ARM64). Every worst error is within 1.37× of plain MSVC's (`expint` 9.18 vs 6.68 ε, MSVC `/arch:AVX2 /fp:contract`) and within 1.79× of GCC 14's (`log` 1.62 vs 0.907 ε at z ≈ 1.571 + 0.00057i, the same in all five builds); the README rounds these to 1.4× and 1.8×. This corrects the earlier "within 1.5× of GCC 14", which stopped holding for `log` once the |z| = 1 fix brought GCC 14 to 0.907 ε while MSVC stayed at 1.62.
+* **ARM64 `hypot` (3a350d5–734ed05).** The ARM64 Universal CRT's `hypot` rounds differently from the x64 one: it differs from a correctly rounded `hypot` in 29,052 of 200,000 double inputs (x64: 32,576) and 370 of 200,000 float inputs (same as x64), 1 ulp each (seed 42). Double `abs` and `normalize` therefore have their own ARM64 reference hashes, and a constexpr `abs` differs from the runtime one in 23 of 256 values (x64: 25). Every other hash matches the glibc goldens on ARM64.
+* **MSVC `/fp:contract` fix (91c8d58, 088b15f).** MSVC with `/fp:contract` fuses multiply-adds across statements and inlined calls (for example the product in `two_prod` with the following `fast_two_sum`), which broke the double-length arithmetic of the special functions. Both headers now compile their own code with `#pragma fp_contract(off)` when `_M_FP_CONTRACT` is defined and turn it back on at their end, so the user's own code is still contracted. Nothing changes on GCC, Clang, clang-cl, or MSVC without `/fp:contract`. Before → after, fuzz at seed 20261014, 250 samples per function, double, x64 `/arch:AVX2 /fp:contract` / ARM64 `/fp:contract`:
+
+  | | Before | After |
+  |---|---|---|
+  | Fuzz failures | 88 / 89 | 0 / 0 |
+  | `cyl_bessel_j` | 1.33e5 / 1.02e5 ε | 24.7 / 24.7 ε |
+  | `sph_bessel` | 4.71e4 / 4.71e4 | 8.13 / 8.88 |
+  | `riemann_zeta` | 1.19e3 / 1.19e3 | 4.02 / 4.02 |
+  | `cyl_bessel_j_int` | 1.17e3 / 1.17e3 | 64.1 / 64.1 |
+  | `cyl_bessel_i` | 871 / 968 | 22.8 / 22.8 |
+  | `tgamma` | 60.7 / 60.6 | 2.51 / 2.51 |
+  | `erfc` | 28.8 / 28.8 | 4.39 / 4.39 |
+  | `airy_bi` | 90.4 / 209 | 32.7 / 32.7 |
+
+  Test suites (x64 `/arch:AVX2 /fp:contract`, Release) went from 281 failed checks in 3 suites to all 9 passing.
+* **Contraction elsewhere on Windows.** MSVC doesn't contract with `/arch:AVX2` alone, so those builds are bit-identical to plain MSVC. clang-cl contracts within an expression with `/arch:AVX2` and on ARM64, as Clang does with `-march=haswell`: 30 of 45 bit-identity hashes differ from non-contracting builds, but all suites pass and fuzz is clean, so no change was needed.
+* **`/fp:fast` is not supported** (like `-ffast-math`): `test_constexpr`'s `static_assert`s don't compile with it (C2607).
+* **Not tested on Windows:** sanitizers, benchmarks, MinGW, 32-bit x86, `/arch:AVX512` and ARM64EC. macOS is still on hold.
 
 ## log and log10 near |z| = 1 (b6261b6–df82f57, from README and CHANGELOG.md)
 
