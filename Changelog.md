@@ -3,6 +3,22 @@
 
 Accuracy figures are worst-case errors against mpmath on random exact inputs (300 points per region unless noted), double / x87 long double.
 
+## b351c7b–7e7670f — macOS x86_64 `long double`: the C library limit measured in full (documentation and tools; no library change)
+
+Details are in the README section *Supported toolchains*. Errors in x87 ulps (2⁻⁶³ relative) against mpmath.
+
+* **Measured.** New `fuzz/libm_check_full.cpp`/`.py` check every rounded long double C library function the headers call, on several ranges (seed 12, 300 inputs per function and range; the inputs are built without libm, so every platform gets the same ones). On `macos-15-intel` (Apple Clang 17) eight are inaccurate; glibc 2.39 on the same inputs in parentheses (from one `ubuntu-24.04` run; glibc's x87-instruction results differ in the last bit between runner CPUs; on a second run 296 of 13,800 results differed and the worst errors moved by at most 0.32 ulp):
+  * `sinl` 137 (|x| ≤ 4, next to π; 0.67), 2.06e3 (|x| ≤ 700; 0.72), 3.05e17 (2¹⁰ ≤ |x| < 2⁶³, all 300 off by more than 1 ulp; 0.69); `cosl` 1.94, 902, 8.35e19 (0.61, 0.52, 0.67); `tanl` 137, 2.06e3, 8.31e18 (0.63, 0.65, 0.65).
+  * `sinhl` 17.4 (|x| ≤ 40; 0.91) and 4.49e3 (|x| ≤ 11000; 0.61). `expm1l` 16.2 (|x| ≤ 40; 0.95).
+  * `powl` 16.4 (bases [0.5, 3), exponents [−40, 40]; 0.53), 36.6 (integer bases 2…1000, exponents [−60, 0]; 0.54), 217 (bases 2^±20, exponents [−500, 500]; 0.50).
+  * `tgammal` 27.1 ([2.5, 15]; 1.81), 641 ((0.01, 170); 1.72), 141 ((−50, 0); 2.29). `lgammal` 4.17 ((0.01, 60); 1.32), 15.5 ((−50, 0); 1.38).
+  * Fine (at most 1.74): `sqrtl` and `fmal` give glibc's bits on every input, `exp2l`, `logl`, `log1pl`, `atanl` and `atan2l` on that run; `expl` 0.59, `asinl` 0.71, `acosl` 0.78, `cbrtl` 0.53, `coshl` 1.74, `tanhl` 1.37, `hypotl` 0.67. `fmal` is correctly rounded in all 600 cases (including the `two_prod` pattern).
+  * The previous figures (`fuzz/libm_check.cpp`, seed 11, |x| ≤ 700: `sinl` 1.21e4, `cosl` 1.19e3, `tgammal` 37.7, `powl` 18.6, `sinhl` 16.5, `lgammal` 4.5) are reproduced exactly; they understated the trigonometric functions for large arguments and next to multiples of π, and `sinhl`, `powl` and `tgammal` over wider ranges.
+* **Effect on the library.** Long double fuzz (seed 20261015, 250 samples per function; not in the nightly job): **149 failures** with Apple Clang on `macos-15-intel`, **0** with GCC 14 on `ubuntu-24.04` (`cos` 54, `sin` 50, `tan` 28, `sinh` 10, `cosh` 6, `digamma` 1). Worst macOS vs Linux: `sin` 1.01e9 vs 1.43 ε (z ≈ 3.1415926536 + 8.1e-12i), `cos` 1.66e8 vs 1.17, `tan` 1.84e9 vs 1.66, `sinh` 133 vs 1.41, `cosh` 116 vs 1.15, `digamma` 69.4 vs 3.06 (bound 64); within bound but worse: `exp` 7.37 vs 0.93, `tanh` 12.9 vs 1.76, `riemann_zeta` 24.4 vs 3.95, `tgamma_upper` 31.7 vs 4.14, `cyl_bessel_i` 174 vs 10.2.
+* **These eight are the whole cause.** With only them replaced by correctly rounded MPFR versions linked into the executables (new `fuzz/mpfr_libm_shim.cpp`, a measurement only), the same fuzz run on `macos-15-intel` goes from 149 failures to 0, every worst error within 1.4× of GCC 14's (largest `sinh` 1.97 vs 1.41 ε). `test_special2`'s accuracy-limit test passes at the Linux tolerance, without the 512× (worst 257 ε, `cyl_bessel_j`, as on Linux with Clang 19 and libc++); with Apple's libm it fails 16 checks (`riemann_zeta` up to 5.76e3 ε, `cyl_neumann` 79.5, `cyl_bessel_j` 38.4, `tgamma` 14.3).
+* **Planned fix.** The library's own kernels for these eight functions, used only for x87 `long double` on macOS x86_64 (header-only; every other platform bit-identical), first tested on Linux x87 through a switch that forces them on. Then the 512× widening goes and the macOS x86_64 fuzz job checks long double too.
+* **CI.** New workflow *libm check (on demand)* (`.github/workflows/libm-check.yml`), manual only (it never runs on push, pull request or schedule): the checker on `macos-15-intel` and `ubuntu-24.04`, long double fuzz on both, and the MPFR substitution on `macos-15-intel`. Its default inputs are the seeds and sample counts above. The 34 CI jobs and the nightly fuzz workflow are unchanged.
+
 ## a885a62–357222e — macOS support: Apple Clang and Homebrew LLVM, arm64 and x86_64
 
 Details are in the README section *Supported toolchains*.
