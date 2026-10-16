@@ -361,29 +361,52 @@ Supported toolchains are listed on [[Setup and Installation|Setup-and-Installati
   | `exp` | 4.08 | 1.39 | 4.08 | 1.47 |
 
 * **Fuzz on macOS** (double, seed 20261015, 250 samples per function): 0 failures on both Apple Clang builds, and every worst error within 1.27× of GCC 14's on arm64 (`airy_ai` 36.3 vs 28.5 ε) and 1.40× on x86_64 (`riemann_zeta` 6.18 vs 4.43 ε).
-* **`long double` on macOS x86_64 is less accurate (known limit; measured in full in b351c7b–7e7670f, fix planned).** It is the x87 80-bit type, but eight of Apple's long double C library functions are far less accurate than glibc's, and the library inherits that. Until the fix lands, use `double` there if accuracy matters; the macOS fuzz jobs check double only. On arm64, `long double` is `double`.
-  * **The eight functions** (`fuzz/libm_check_full.cpp`/`.py`, seed 12, 300 inputs per function and range, against mpmath; worst errors in x87 ulps on `macos-15-intel`, glibc 2.39 in parentheses):
-
-    | Function | Range | macOS | glibc |
-    |---|---|---|---|
-    | `sinl` | \|x\| ≤ 4 (next to π) | 137 | 0.67 |
-    | `sinl` | \|x\| ≤ 700 | 2.06e3 | 0.72 |
-    | `sinl` | 2¹⁰ ≤ \|x\| < 2⁶³ (all 300 off by more than 1 ulp) | 3.05e17 | 0.69 |
-    | `cosl` | same three ranges | 1.94 / 902 / 8.35e19 | 0.61 / 0.52 / 0.67 |
-    | `tanl` | same three ranges | 137 / 2.06e3 / 8.31e18 | 0.63 / 0.65 / 0.65 |
-    | `sinhl` | \|x\| ≤ 40 / \|x\| ≤ 11000 | 17.4 / 4.49e3 | 0.91 / 0.61 |
-    | `expm1l` | \|x\| ≤ 40 | 16.2 | 0.95 |
-    | `powl` | bases [0.5, 3), exponents [−40, 40] / integer bases 2…1000, exponents [−60, 0] / bases 2^±20, exponents [−500, 500] | 16.4 / 36.6 / 217 | 0.53 / 0.54 / 0.50 |
-    | `tgammal` | [2.5, 15] / (0.01, 170) / (−50, 0) | 27.1 / 641 / 141 | 1.81 / 1.72 / 2.29 |
-    | `lgammal` | (0.01, 60) / (60, 10⁴) / (−50, 0) | 4.17 / 1.33 / 15.5 | 1.32 / 0.97 / 1.38 |
-
-    Large trigonometric arguments are reduced with the x87 `fsin`/`fcos` 66-bit π, which also costs relative accuracy next to every multiple of π (π/2 for `cosl`). The rest are fine (at most 1.74 ulp); `fmal` is correctly rounded in all 600 cases, including the `two_prod` pattern, so the double-length arithmetic is exact. glibc's own x87 results differ in the last bit between runner CPUs: a second run changed 296 of 13,800 results and moved the worst errors by at most 0.32 ulp. The earlier seed 11 figures (`sinl` 1.21e4, `cosl` 1.19e3, `tgammal` 37.7, `powl` 18.6, `sinhl` 16.5, `lgammal` 4.5) are reproduced exactly, but understated the problem.
-  * **Effect on the library.** Long double fuzz (seed 20261015, 250 samples per function; not in the nightly job) has 149 failures on macOS x86_64 and 0 on Linux (`cos` 54, `sin` 50, `tan` 28, `sinh` 10, `cosh` 6, `digamma` 1). Worst macOS vs Linux: `sin` 1.01e9 vs 1.43 ε (z ≈ 3.1415926536 + 8.1e-12i), `cos` 1.66e8 vs 1.17, `tan` 1.84e9 vs 1.66, `sinh` 133 vs 1.41, `cosh` 116 vs 1.15, `digamma` 69.4 vs 3.06 (bound 64). In `test_special2`'s accuracy-limit table, long double `riemann_zeta` is off by up to 5.76e3 ε, `cyl_neumann` 79.5, `cyl_bessel_j` 38.4 and `tgamma` 14.3 ε, so that test's long double tolerance is 512× wider there.
-  * **These eight are the whole cause.** Replacing only them with correctly rounded MPFR versions (`fuzz/mpfr_libm_shim.cpp`, a measurement, not a fix) brings that fuzz run to 0 failures, every worst error within 1.4× of GCC 14's (largest `sinh` 1.97 vs 1.41 ε), and the accuracy-limit test passes at the Linux tolerance (worst 257 ε, `cyl_bessel_j`).
-  * **Planned fix:** the library's own kernels for these eight functions, used only for x87 `long double` on macOS x86_64 (header-only; every other platform bit-identical), first tested on Linux x87 through a switch that forces them on. Then the 512× widening goes and the macOS x86_64 fuzz job checks long double too.
+* **`long double` on macOS x86_64** is the x87 80-bit type, and eight of Apple's long double C library functions (`sinl`, `cosl`, `tanl`, `sinhl`, `expm1l`, `powl`, `tgammal`, `lgammal`) are far less accurate than glibc's. Measured in full in b351c7b–7e7670f; since a93c68a–8496789 the library uses its own kernels for them there by default (`QUATERNION_X87_LIBM`), so long double on macOS x86_64 is as accurate as on Linux. See [macOS x86_64 `long double`: the library's own x87 kernels](#macos-x86_64-long-double-the-librarys-own-x87-kernels-a93c68a8496789-from-readme-and-changelogmd) below. On arm64, `long double` is `double`.
 * **libc++ `std::complex` reference.** With Apple's `hypot`, libc++'s complex inverse functions are off by up to 387 ε near 0 (`asinh` at 0.001 + 0.002i), so `test_special` compares against them at 1e-12 on macOS.
 * **FMA contraction.** Clang contracts by default on arm64 (and on x86_64 with `-march=haswell`), which changes 30 of 45 bit-identity hashes on arm64 and 20 on x86_64. All suites pass and fuzz is clean; with `-ffp-contract=off` the hashes match the goldens.
-* **Not tested on macOS:** sanitizers, benchmarks, GCC with libstdc++ (so no comparison against `std::` special math functions), older Xcode versions, universal binaries, iOS, and fuzzing of long double and of the LLVM clang builds.
+* **Not tested on macOS:** sanitizers, benchmarks, GCC with libstdc++ (so no comparison against `std::` special math functions), older Xcode versions, universal binaries, iOS, and fuzzing of the LLVM clang builds. (The README still lists "Fuzzing of `long double` on x86_64" here, but its own *What works* bullet, the CHANGELOG and `fuzz.yml` say the nightly macOS x86_64 fuzz build now checks long double too.)
+
+## macOS x86_64 `long double`: the library's own x87 kernels (a93c68a–8496789, from README and CHANGELOG.md)
+
+On macOS x86_64, eight of Apple's x87 `long double` C library functions are far less accurate than glibc's (measured in b351c7b–7e7670f). The library now replaces them with its own kernels there. Every other platform is unchanged and bit-identical.
+
+* **Macro `QUATERNION_X87_LIBM`** (README *Configuration macros*; see [[Setup and Installation|Setup-and-Installation]]). With 1, the new header `quaternion/detail/x87_libm.hpp` supplies the library's own x87 long double `sin`, `cos`, `tan`, `sinh`, `expm1`, `pow`, `tgamma` and `lgamma`, plus `std::complex<long double>` `exp`, `sin`, `cos`, `sinh`, `cosh`, `sqrt` and `polar` built on them (libc++'s versions call `sinl`/`cosl`/`sinhl`). The default is 1 where `__APPLE__`, `__x86_64__` and `__LDBL_MANT_DIG__ == 64`, and 0 everywhere else, where the header isn't included at all. `-DQUATERNION_X87_LIBM=0` restores Apple's functions on macOS x86_64; `=1` elsewhere needs the x87 80-bit `long double` (x86_64, GCC or Clang) and is an `#error` otherwise. The kernels give the same bits on every platform: all 6,900 checker results match between macOS (Apple Clang 17) and Linux (GCC 14). `float` and `double` are never affected.
+* **Apple's functions → the kernels** (`fuzz/libm_check_full`, seed 12, 300 inputs per function and range, worst error in x87 ulps on `macos-15-intel`, glibc 2.39 in parentheses). Every kernel is at most 0.500 ulp:
+
+  | Function | Range | Apple | Kernels | glibc |
+  |---|---|---|---|---|
+  | `sinl` | \|x\| ≤ 4 (next to π) / \|x\| ≤ 700 / 2¹⁰ ≤ \|x\| < 2⁶³ | 137 / 2.06e3 / 3.05e17 | 0.472 / 0.427 / 0.451 | 0.67 / 0.72 / 0.69 |
+  | `cosl` | same three ranges | 1.94 / 902 / 8.35e19 | 0.454 / 0.445 / 0.446 | 0.61 / 0.52 / 0.67 |
+  | `tanl` | same three ranges | 137 / 2.06e3 / 8.31e18 | 0.500 / 0.484 / 0.469 | 0.63 / 0.65 / 0.65 |
+  | `sinhl` | \|x\| ≤ 1 / \|x\| ≤ 40 / \|x\| ≤ 11000 | 1.28 / 17.4 / 4.49e3 | 0.500 / 0.455 / 0.483 | — / 0.91 / 0.61 |
+  | `expm1l` | \|x\| ≤ 0.05 / \|x\| ≤ 40 | 0.87 / 16.2 | 0.471 / 0.442 | — / 0.95 |
+  | `powl` | bases [0.5, 3), exponents [−40, 40] / integer bases 2…1000, exponents [−60, 0] / bases 2^±20, exponents [−500, 500] | 16.4 / 36.6 / 217 | 0.443 / 0.490 / 0.461 | 0.53 / 0.54 / 0.50 |
+  | `tgammal` | [2.5, 15] / (0.01, 170) / (−50, 0) | 27.1 / 641 / 141 | 0.450 / 0.442 / 0.488 | 1.81 / 1.72 / 2.29 |
+  | `lgammal` | (0.01, 60) / (60, 10⁴) / (−50, 0) | 4.17 / 1.33 / 15.5 | 0.450 / 0.473 / 0.494 | 1.32 / 0.97 / 1.38 |
+
+  Apple reduces large trigonometric arguments with the 66-bit π of the x87 `fsin`/`fcos`. The other long double functions stay Apple's and are fine (at most 1.74 ulp; `expl` 0.59). glibc's own x87 results differ in the last bit between runner CPUs (296 of 13,800 results in a second run, at most 0.32 ulp). The new `-DLIBM_CHECK_LM` mode of the checker calls the eight through `quat::detail::lm`.
+* **Effect on the library** (long double fuzz, seed 20261015, 250 samples per function, Apple Clang 17 on `macos-15-intel`): **149 failures with Apple's functions → 0 with the kernels**, as with GCC 14 on `ubuntu-24.04`. The nightly macOS x86_64 fuzz build now checks long double too (0 failures at the same seed). Worst errors in ε, Apple's → kernels (GCC 14 on Linux):
+
+  | Function | Apple | Kernels | GCC 14 |
+  |---|---|---|---|
+  | `sin` | 1.01e9 | 1.26 | 1.43 |
+  | `cos` | 1.66e8 | 1.17 | 1.17 |
+  | `tan` | 1.84e9 | 1.66 | 1.66 |
+  | `sinh` | 133 | 1.97 | 1.41 |
+  | `cosh` | 116 | 1.15 | 1.15 |
+  | `digamma` (bound 64) | 69.4 | 3.06 | 3.06 |
+  | `exp` | 7.37 | 0.93 | 0.93 |
+  | `tanh` | 12.9 | 1.50 | 1.76 |
+  | `riemann_zeta` | 24.4 | 4.09 | 3.95 |
+  | `tgamma_upper` | 31.7 | 4.14 | 4.14 |
+  | `cyl_bessel_i` | 174 | 10.2 | 10.2 |
+  | `cyl_neumann` | 48.3 | 45.8 | 46.4 |
+
+  The correctly rounded MPFR replacements (`fuzz/mpfr_libm_shim.cpp`, a measurement) give the same except `riemann_zeta` 3.63 and `cyl_neumann` 46.4.
+* **`test_special2` accuracy limits.** The 512× long double widening for macOS x86_64 is gone. With Apple's functions 16 checks fail at the Linux tolerances (`riemann_zeta` 5.76e3, `cyl_neumann` 79.5, `cyl_bessel_j` 38.4, `tgamma` 14.3 ε); with the kernels all pass, worst 257 ε (`cyl_bessel_j`, as on Linux with Clang 19 and libc++).
+* **Kernel accuracy on Linux** (x86_64, GCC 14; the same on Clang 19 libc++). Against correctly rounded mpmath references (`tests/x87_refs.inc`, `tests/gen/gen_x87_refs.py`, seed 20261016): `sin` 679 of 680, `cos` 675 of 680, `tan` 678 of 680, `sinh` 478 of 480, `expm1` 479 of 480, `pow` 639 of 640, `tgamma` 556 of 560 and `lgamma` 640 of 640 are correctly rounded; the rest are 1 ulp off. On random inputs (development script, seed 2), worst errors are `sin` 0.495, `cos` 0.486, `tan` 0.547, `sinh` 0.498, `expm1` 0.494, `pow` 0.494, `tgamma` 0.490 and `lgamma` 0.492 ulp, against glibc's 0.80, 0.82, 0.73, 1.37, 1.21, 0.565, 2.70 and 1.91. The complex overloads (`tests/x87_crefs.inc`, seed 20261017, 200 references each, 240 for `sqrt`) have worst normwise errors `exp` 0.989, `sin` 0.992, `cos` 0.978, `sinh` 0.994, `cosh` 1.35 and `sqrt` 1.04 ulp.
+* **Forced on, on Linux** (`-DQUATERNION_X87_LIBM=1`, long double fuzz at seed 20261015): 0 failures in all builds. Clang 19 libc++ changes `sin` 1.43 → 1.31, `tanh` 1.76 → 1.50, `cyl_neumann` 46.4 → 45.8, `cyl_hankel_1` 37.0 → 36.3 and `riemann_zeta` 4.62 → 6.31 ε. GCC 14 (whose complex functions were glibc's `cexpl` and so on, now the libc++ formulas) has the same changes plus `sph_neumann` 10.7 → 9.36 and `airy_ai` 24.9 → 37.7 ε (bounds 16 and 2048).
+* **Cost** (indicative, shared runners; long double on `macos-15-intel`, Apple's → kernels): quaternion `sin` 292 → 431 ns, `cos` 292 → 440, `tan` 230 → 426, `sinh` 300 → 428, `cosh` 296 → 483, `tanh` 230 → 461, `exp` 242 → 337, `pow` 585 → 688. Special functions are mostly within ±10% (from `comp_ellint_3` 0.83× to `zeta(1/2+i 1e2)` 1.39×). Compiling `tests/test_special.cpp` at `-O2` (three runs) went from 7.11–7.79 s to 7.61–7.92 s.
 
 ## log and log10 near |z| = 1 (b6261b6–df82f57, from README and CHANGELOG.md)
 
