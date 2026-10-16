@@ -3,7 +3,7 @@
 TODO: no CONTRIBUTING file or code style guide exists in the repo; the process is undocumented. Changes are recorded in `CHANGELOG.md` (see [[Changelog]]).
 
 What the repo shows:
-- **CI** (`.github/workflows/ci.yml`, on push to `main` and on PRs), 38 jobs (since 43e7826): 17 on ubuntu-24.04, 12 on Windows (`windows-latest` for x64, `windows-11-arm` for ARM64) and 9 on macOS (`macos-latest`, macOS 26 arm64; `macos-15-intel`, macOS 15 x86_64):
+- **CI** (`.github/workflows/ci.yml`, on push to `main` and on PRs), 41 jobs (since 197c3d8): 17 on ubuntu-24.04, 12 on Windows (`windows-latest` for x64, `windows-11-arm` for ARM64) and 12 on macOS (`macos-latest`, macOS 26 arm64; `macos-15-intel`, macOS 15 x86_64; since 197c3d8 `macos-26-intel`, macOS 26 x86_64, with Apple Clang Debug and Release and *bit-identity (macos x86_64 macos-26)*; `macos-15-intel` keeps all its jobs until its announced August 2027 retirement, then its x86_64 jobs move to `macos-26-intel`):
   - `test`: Debug + Release × {gcc-14, clang-18 libstdc++, clang-18 libc++, clang-19 libstdc++, clang-19 libc++} (clang-19 installed from apt.llvm.org): configure, build, ctest, `cmake --install`. Since 43e7826 also *gcc-14 x87-libm* and *clang-19-libcxx x87-libm* (Debug and Release), which build everything with `-DQUATERNION_X87_LIBM=1` and run all the test suites.
   - `sanitizers`: g++-14 Debug with `-fsanitize=address,undefined`.
   - `benchmarks`: informational, `continue-on-error: true`; builds `quaternion_bench` (Release, `QUATERNION_BUILD_BENCHMARKS=ON`) and uploads `bench.json`/`bench.txt` as the `benchmark-results` artifact.

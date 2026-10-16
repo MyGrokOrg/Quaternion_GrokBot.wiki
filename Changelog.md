@@ -3,9 +3,18 @@
 
 Accuracy figures are worst-case errors against mpmath on random exact inputs (300 points per region unless noted), double / x87 long double.
 
+## 197c3d8–a701113 — CI on macOS 26 x86_64 (`macos-26-intel`) next to `macos-15-intel`
+
+Details are in the README section *Supported toolchains* (*Intel runners and their dates*).
+
+* **CI.** New jobs on `macos-26-intel` (macOS 26.6.1, x86_64, Apple Clang 21.0): *apple-clang x86_64 macos-26* Debug and Release, and *bit-identity (macos x86_64 macos-26)*. CI now has 41 jobs (38 before). `macos-15-intel` keeps all its jobs.
+* **Decision and dates.** GitHub has announced `macos-15-intel` until August 2027, after which x86_64 macOS images end. `macos-26-intel` has been GA since 26 February 2026. It has no announced retirement date; the runner-images maintainers estimate deprecation in July 2028 and removal in November 2028 (actions/runner-images#13739). Both run until `macos-15-intel` is retired; its remaining x86_64 jobs (LLVM clang, nightly fuzz, *libm check*) then move to `macos-26-intel`.
+* **Results** (run https://github.com/MyGrokOrg/Quaternion_GrokBot/actions/runs/38973938667): all 11 test suites pass in both new builds, including `test_x87_libm` with the kernels on (the default); the bit-identity job matches all 45 Linux golden hashes in its four builds (Apple Clang and LLVM clang 22.1, each plain and `-march=haswell -ffp-contract=off`), and the two builds of each compiler are identical. Apple's `hypot` differs from a correctly rounded one in the same counts as on macOS 15 (27,884 double, 33,178 long double, 370 float of 200,000).
+* **Docs.** README and CHANGELOG no longer describe the x87 fix as planned or the 512× widening as current; the README's *What is not tested on macOS* no longer lists long double fuzzing on x86_64, which the nightly job covers.
+
 ## a93c68a–8496789 — macOS x86_64 `long double`: the library's own kernels replace Apple's eight inaccurate functions (on by default there; every other platform unchanged)
 
-Details are in the README sections *Configuration macros* and *Supported toolchains*. Errors in x87 ulps (2⁻⁶³ relative) against mpmath. This is the *Planned fix* of the next section.
+Details are in the README sections *Configuration macros* and *Supported toolchains*. Errors in x87 ulps (2⁻⁶³ relative) against mpmath. This fixes the problem measured in the next section.
 
 * **On macOS x86_64 by default.** `QUATERNION_X87_LIBM` defaults to 1 where `__APPLE__`, `__x86_64__` and `__LDBL_MANT_DIG__ == 64`, and to 0 everywhere else, where `quaternion/detail/x87_libm.hpp` is not included: those builds are bit-identical to before (the bit-identity jobs pass unchanged). `-DQUATERNION_X87_LIBM=0` restores Apple's functions. The kernels give the same bits on macOS (Apple Clang 17) and Linux (GCC 14): all 6,900 results of the checker below.
 * **Before → after on `macos-15-intel`** (Apple Clang 17; Apple's functions = `-DQUATERNION_X87_LIBM=0`).
@@ -36,7 +45,7 @@ Details are in the README section *Supported toolchains*. Errors in x87 ulps (2�
   * The previous figures (`fuzz/libm_check.cpp`, seed 11, |x| ≤ 700: `sinl` 1.21e4, `cosl` 1.19e3, `tgammal` 37.7, `powl` 18.6, `sinhl` 16.5, `lgammal` 4.5) are reproduced exactly; they understated the trigonometric functions for large arguments and next to multiples of π, and `sinhl`, `powl` and `tgammal` over wider ranges.
 * **Effect on the library.** Long double fuzz (seed 20261015, 250 samples per function; not in the nightly job): **149 failures** with Apple Clang on `macos-15-intel`, **0** with GCC 14 on `ubuntu-24.04` (`cos` 54, `sin` 50, `tan` 28, `sinh` 10, `cosh` 6, `digamma` 1). Worst macOS vs Linux: `sin` 1.01e9 vs 1.43 ε (z ≈ 3.1415926536 + 8.1e-12i), `cos` 1.66e8 vs 1.17, `tan` 1.84e9 vs 1.66, `sinh` 133 vs 1.41, `cosh` 116 vs 1.15, `digamma` 69.4 vs 3.06 (bound 64); within bound but worse: `exp` 7.37 vs 0.93, `tanh` 12.9 vs 1.76, `riemann_zeta` 24.4 vs 3.95, `tgamma_upper` 31.7 vs 4.14, `cyl_bessel_i` 174 vs 10.2.
 * **These eight are the whole cause.** With only them replaced by correctly rounded MPFR versions linked into the executables (new `fuzz/mpfr_libm_shim.cpp`, a measurement only), the same fuzz run on `macos-15-intel` goes from 149 failures to 0, every worst error within 1.4× of GCC 14's (largest `sinh` 1.97 vs 1.41 ε). `test_special2`'s accuracy-limit test passes at the Linux tolerance, without the 512× (worst 257 ε, `cyl_bessel_j`, as on Linux with Clang 19 and libc++); with Apple's libm it fails 16 checks (`riemann_zeta` up to 5.76e3 ε, `cyl_neumann` 79.5, `cyl_bessel_j` 38.4, `tgamma` 14.3).
-* **Planned fix** (done: see the section above). The library's own kernels for these eight functions, used only for x87 `long double` on macOS x86_64 (header-only; every other platform bit-identical), first tested on Linux x87 through a switch that forces them on. Then the 512× widening goes and the macOS x86_64 fuzz job checks long double too.
+* **Fixed by the section above:** the library's own kernels for these eight functions, used only for x87 `long double` on macOS x86_64 (header-only; every other platform bit-identical) and tested on Linux x87 through `QUATERNION_X87_LIBM=1`.
 * **CI.** New workflow *libm check (on demand)* (`.github/workflows/libm-check.yml`), manual only (it never runs on push, pull request or schedule): the checker on `macos-15-intel` and `ubuntu-24.04`, long double fuzz on both, and the MPFR substitution on `macos-15-intel`. Its default inputs are the seeds and sample counts above. The 34 CI jobs and the nightly fuzz workflow are unchanged.
 
 ## a885a62–357222e — macOS support: Apple Clang and Homebrew LLVM, arm64 and x86_64
