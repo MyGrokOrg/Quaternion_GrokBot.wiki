@@ -1,7 +1,7 @@
 # Setup and Installation
 
 ## Requirements
-- C++23 compiler + standard library with `<format>`. CI: GCC 14 and Clang 18 and 19 (Clang 19 from apt.llvm.org), each on libstdc++ and libc++, Debug and Release, plus a sanitizer build; on Windows, MSVC 19.51 (Debug and Release) and clang-cl 22.1 (Release) with the MSVC STL on x64 and ARM64, plus `/arch:AVX2` builds and ASan; MinGW-w64 GCC 16.2 (since 0ab188b); on macOS, Apple Clang, Homebrew LLVM clang and Homebrew GCC 16.2, with ASan+UBSan for the Clangs; MSVC `/fp:fast` is not supported. See [Supported toolchains](#supported-toolchains-from-readme-e066b5c0ab188b) below.
+- C++23 compiler + standard library with `<format>`. CI: GCC 14 and Clang 18 and 19 (Clang 19 from apt.llvm.org), each on libstdc++ and libc++, Debug and Release, plus a sanitizer build; on Windows, MSVC 19.51 (Debug and Release) and clang-cl 22.1 (Release) with the MSVC STL on x64 and ARM64, plus `/arch:AVX2` builds and ASan; MinGW-w64 GCC 16.2 (since 0ab188b); on macOS, Apple Clang, Homebrew LLVM clang and Homebrew GCC 16.2, with ASan+UBSan for the Clangs; MSVC `/fp:fast` is not supported. See [Supported toolchains](#supported-toolchains-from-readme-e066b5c9682820) below.
 - CMake ≥ 3.20 (optional; header-only).
 - Comparisons against `std::` special math functions in tests only run where the library provides them (libstdc++ and the MSVC STL).
 
@@ -11,7 +11,7 @@ Define these before including the headers (or with `-D`); each must be the same 
 
 * `QUATERNION_X87_LIBM` — `1`: use the library's own x87 `long double` `sin`, `cos`, `tan`, `sinh`, `expm1`, `pow`, `tgamma` and `lgamma`, and `std::complex<long double>` `exp`, `sin`, `cos`, `sinh`, `cosh`, `sqrt` and `polar` built on them (`quaternion/detail/x87_libm.hpp`), instead of the C library's and the standard library's. The default is `1` on macOS x86_64 and MinGW-w64 x86_64 (`__APPLE__` or `__MINGW32__`, `__x86_64__` and a 64-bit `long double` significand), where Apple's and mingw-w64's x87 functions are inaccurate (see [Supported toolchains](#supported-toolchains)), and `0` everywhere else, where the header is not even included and nothing changes. Define it to `0` there to get the C library's functions back, or to `1` elsewhere to use the kernels (it needs the x87 80-bit `long double`, x86_64 with GCC or Clang, and is an `#error` otherwise); CI does the latter in Linux jobs (`tests/test_x87_libm.cpp`). The kernels give the same bits on every platform. `float` and `double` are never affected.
 
-## Supported toolchains (from README, e066b5c–0ab188b)
+## Supported toolchains (from README, e066b5c–9682820)
 
 | Toolchain | Standard library | CI | Notes |
 |---|---|---|---|
@@ -48,7 +48,14 @@ Define these before including the headers (or with `-D`); each must be the same 
   * The double `hypot` is the Universal CRT's (the `double@ucrt` golden hashes apply; 32,576 of 200,000 inputs differ from a correctly rounded one). mingw-w64's `hypotl` differs in 33,548 of 200,000 long double inputs, 373 of them by more than 1 ulp, so `abs` and `normalize` have their own long double golden hashes (`long_double@mingw`).
   * libstdc++'s complex `asinh` and `acosh` come from mingw-w64's `casinh` etc., which are off by up to 323 ε near 0 (double, 0.001 + 0.002i), so `test_special` compares against them at 1e-12, as on macOS.
   * `std::print` (used only by the example) needs `-lstdc++exp` with this GCC; CMake adds it for the example.
-* **What is not tested on Windows.** UBSan, and ASan with clang-cl on ARM64. 32-bit x86, LLVM MinGW (clang with mingw-w64), MinGW on ARM64, and the fuzz job with MinGW. Nothing is tested with `/arch:AVX512` or on ARM64EC.
+* **What is not tested on Windows.** 32-bit x86. Nothing is tested with `/arch:AVX512` or on ARM64EC.
+* **Known gaps** (recorded, not fixed):
+  * MinGW-w64 GCC is slow at quaternion division: 269.7 ns per call in double, against 49.2 (MSVC x64), 51.4 (clang-cl x64) and 35.4 ns (MSVC ARM64) in the same benchmark run ([run 38979985627](https://github.com/MyGrokOrg/Quaternion_GrokBot/actions/runs/38979985627), `core/div/double`). Not investigated.
+  * No UBSan on Windows (MSVC has none; clang-cl's is not run).
+  * No ASan with clang-cl on ARM64 (only MSVC ASan runs there).
+  * No LLVM MinGW (clang with mingw-w64) builds.
+  * No MinGW on ARM64.
+  * No nightly fuzz with MinGW (its long double kernels and libstdc++ builds are covered by the test suites only).
 
 **macOS (Apple Clang and Homebrew LLVM).** The *macos* CI jobs build with CMake's default (Unix Makefiles) generator on `macos-latest` (macOS 26, Apple Silicon arm64), `macos-15-intel` (macOS 15, x86_64) and `macos-26-intel` (macOS 26.6, x86_64): Apple Clang 21.0 (arm64 and macOS 26 x86_64) and 17.0 (macOS 15 x86_64) with the SDK's libc++, and Homebrew's `llvm` (clang 23.1 on arm64, 22.1 on x86_64) with its own libc++ (`-L$(brew --prefix llvm)/lib/c++ -L…/lib/unwind -lunwind`). Tests and the fuzz evaluator build with `-Wall -Wextra -Wpedantic -Wconversion -Werror` without a warning; the headers need no flags. Apple Clang has every C++23 feature the library uses (`if consteval`, `std::bit_cast`, `<format>`, the `constexpr` helpers).
 * **What works.** All 11 test suites pass in all nine macOS jobs (`test_x87_libm` runs on x86_64 and reports *skipped* on arm64) (arm64: Apple Clang Debug and Release, LLVM clang Debug and Release; x86_64 on macOS 15: Apple Clang Debug and Release, LLVM clang Release; x86_64 on macOS 26: Apple Clang Debug and Release), including every `constexpr` `static_assert`, `std::format`, the Annex G special values and the 366 real-axis mpmath references. libc++ has no `std::` special math functions, so those comparisons are skipped, as on Linux libc++. The nightly fuzz workflow has two macOS builds, Apple Clang arm64 (double) and x86_64 (double and, since the own x87 kernels, long double). At seed 20261015 with 250 samples per function, neither has a failure, and every function's worst error is within 1.27× (arm64: `airy_ai` 36.3 vs 28.5 ε) and 1.40× (x86_64: `riemann_zeta` 6.18 vs 4.43 ε) of GCC 14's in the same run.

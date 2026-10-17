@@ -358,7 +358,14 @@ Supported toolchains are listed on [[Setup and Installation|Setup-and-Installati
   * The double `hypot` is the Universal CRT's (the `double@ucrt` golden hashes apply). mingw-w64's `hypotl` differs from a correctly rounded one in 33,548 of 200,000 long double inputs, 373 of them by more than 1 ulp, so `abs` and `normalize` have their own long double golden hashes (`long_double@mingw`).
   * libstdc++'s complex `asinh` and `acosh` come from mingw-w64's `casinh` etc., off by up to 323 ε near 0 (double, 0.001 + 0.002i), so `test_special` compares against them at 1e-12, as on macOS.
   * `std::print` (used only by the example) needs `-lstdc++exp` with this GCC; CMake adds it for the example.
-* **Not tested on Windows:** UBSan, ASan with clang-cl on ARM64, 32-bit x86, LLVM MinGW (clang with mingw-w64), MinGW on ARM64, the fuzz job with MinGW, `/arch:AVX512` and ARM64EC.
+* **Not tested on Windows:** 32-bit x86, `/arch:AVX512` and ARM64EC.
+* **Known gaps on Windows (14f5b3f, recorded, not fixed):**
+  * MinGW-w64 GCC is slow at quaternion division: 269.7 ns per call in double, against 49.2 (MSVC x64), 51.4 (clang-cl x64) and 35.4 ns (MSVC ARM64) in the same benchmark run ([run 38979985627](https://github.com/MyGrokOrg/Quaternion_GrokBot/actions/runs/38979985627), `core/div/double`). Not investigated.
+  * No UBSan on Windows (MSVC has none; clang-cl's is not run).
+  * No ASan with clang-cl on ARM64 (only MSVC ASan runs there).
+  * No LLVM MinGW (clang with mingw-w64) builds.
+  * No MinGW on ARM64.
+  * No nightly fuzz with MinGW (its long double kernels and libstdc++ builds are covered by the test suites only).
 
 ## macOS: Apple Clang and Homebrew LLVM (a885a62–357222e, from README and CHANGELOG.md)
 
